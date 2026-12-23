@@ -17,7 +17,9 @@ export function useKeyboard(
         return;
       }
 
-      if (e.repeat) return; 
+      if (e.repeat) return;
+      // Ctrl+S o Cmd+A son atajos del navegador, no notas
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       
       onKeyPress(e.key.toLowerCase());
     };
