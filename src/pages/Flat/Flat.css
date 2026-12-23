@@ -1,0 +1,65 @@
+/* El papel del dibujo original, con el mimic a tinta. */
+.flat {
+  --ink: #1f110b;
+  min-height: 100vh;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: 1rem;
+  padding: clamp(1rem, 3vw, 2.5rem);
+  background: #f8ecdb;
+  color: #2e170c;
+  font-family: 'Grenze', Georgia, serif;
+  font-size: 1.15rem;
+}
+.flat header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1.5rem; }
+.flat h1 { margin: 0; font: 600 2.4rem/1 'Grenze Gotisch Variable', 'Grenze', serif; }
+.flat p { margin: 0; }
+.flat nav { display: flex; gap: 1.25rem; margin-left: auto; }
+.flat a { color: #9c4744; padding: 0.6rem 0; }
+
+.flat__synth { width: 100%; max-height: calc(100vh - 11rem); margin: 0 auto; touch-action: none; user-select: none; }
+.flat__synth .ink { stroke: var(--ink); stroke-width: 3; stroke-linejoin: round; }
+.flat__synth .leather { fill: #7a4028; }
+.flat__synth .leather-dark { fill: #63301e; }
+.flat__synth .wood { fill: #8d7857; }
+.flat__synth .wood--dark { fill: #786546; }
+.flat__synth .grain { fill: none; stroke: #6d5a3e; stroke-width: 2; stroke-linecap: round; }
+.flat__synth .iron { fill: #6b6560; }
+.flat__synth .knob { fill: #2b2624; }
+.flat__synth .knob-top { fill: #453e3a; }
+.flat__synth .mark { stroke: #efe3c8; stroke-width: 3; stroke-linecap: round; }
+.flat__synth .slot { fill: #150c08; }
+.flat__synth .bone, .flat__synth .tooth, .flat__synth .white { fill: #efe3c8; }
+.flat__synth .ridge { stroke: #b39c72; stroke-width: 3; stroke-linecap: round; }
+.flat__synth .black { fill: #2b2320; }
+.flat__synth .white[data-down] { fill: #d5c08f; }
+.flat__synth .black[data-down] { fill: #5b4a40; }
+.flat__synth .flesh { fill: #b8746c; }
+.flat__synth .flesh-line { fill: var(--ink); stroke: var(--ink); stroke-width: 6; }
+.flat__synth .iris { fill: #b3c93c; }
+/* El humor se le nota en los ojos. */
+.flat__synth .iris, .flat__synth .pupil { transform-box: fill-box; transform-origin: center; transition: transform 0.4s, fill 0.4s; }
+.flat__synth[data-mood='angry'] .iris { fill: #e8602c; }
+.flat__synth[data-mood='happy'] .pupil { transform: scaleX(2.6); }
+.flat__synth[data-mood='sleepy'] :is(.iris, .pupil), .flat__synth[data-mood='bored'] :is(.iris, .pupil) { transform: scaleY(0.55); }
+.flat__synth[data-mood='asleep'] :is(.iris, .pupil) { transform: scaleY(0.06); }
+@media (prefers-reduced-motion: reduce) { .flat__synth :is(.iris, .pupil) { transition: none; } }
+.flat__synth .pupil, .flat__synth .burnt { fill: #22120b; }
+.flat__synth .lit { fill: #8a3b2c; }
+.flat__synth .tick, .flat__synth .bracket { fill: none; stroke: #2e1a10; stroke-width: 2; }
+.flat__synth .stitch { fill: none; stroke: #331509; stroke-width: 2.5; stroke-dasharray: 9 6; }
+.flat__synth .grab { fill: transparent; }
+
+.flat__synth text { font-family: 'Grenze', serif; font-weight: 700; text-anchor: middle; fill: #1f110b; pointer-events: none; }
+.flat__synth .label { font-size: 15px; letter-spacing: 0.2px; }
+.flat__synth .label--tight { font-size: 13.5px; letter-spacing: 0; }
+.flat__synth .label--left { text-anchor: start; }
+.flat__synth .label--gold { fill: #e3bd78; }
+.flat__synth .heading { font: 600 27px 'Grenze Gotisch Variable', serif; }
+.flat__synth .digit { font-size: 13px; }
+
+.flat__synth .control { cursor: ns-resize; outline: none; }
+.flat__synth .control[role='switch'], .flat__synth .control[role='button'], .flat__synth .white, .flat__synth .black { cursor: pointer; }
+.flat__synth .control:hover .grab { fill: rgb(239 227 200 / 0.16); }
+.flat__synth .control:focus-visible .grab { stroke: #c6d540; stroke-width: 3; }
