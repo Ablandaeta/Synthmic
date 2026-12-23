@@ -5,6 +5,7 @@ import { Oscillator } from "./Oscillator";
 import { LFO } from "./LFO";
 import { EQ } from "./EQ";
 import { Effects } from "./Effects";
+import { Temperament } from "./Temperament";
 
 // Mock de las clases satélite
 vi.mock("./Oscillator", () => {
@@ -52,6 +53,18 @@ vi.mock("./Effects", () => {
         connectOutput: vi.fn(),
         setEcho: vi.fn(),
         setCave: vi.fn(),
+      };
+    }),
+  };
+});
+
+vi.mock("./Temperament", () => {
+  return {
+    Temperament: vi.fn().mockImplementation(function() {
+      return {
+        input: { name: "humor" }, // dummy sub-node para el EQ
+        connectOutput: vi.fn(),
+        set: vi.fn(),
       };
     }),
   };
@@ -130,10 +143,12 @@ describe("AudioEngine", () => {
       expect(mockCtx.createGain).toHaveBeenCalledTimes(1);
       expect(EQ).toHaveBeenCalledTimes(1);
       
-      // Routing: EQ -> Efectos -> MasterGain -> Limitador -> Analizador -> Destination
+      // Routing: EQ -> Humor -> Efectos -> MasterGain -> Limitador -> Analizador -> Destination
       const eqMock = (EQ as unknown as Mock).mock.results[0].value;
+      const moodMock = (Temperament as unknown as Mock).mock.results[0].value;
       const fxMock = (Effects as unknown as Mock).mock.results[0].value;
-      expect(eqMock.connectOutput).toHaveBeenCalledWith(fxMock.input);
+      expect(eqMock.connectOutput).toHaveBeenCalledWith(moodMock.input);
+      expect(moodMock.connectOutput).toHaveBeenCalledWith(fxMock.input);
       expect(fxMock.connectOutput).toHaveBeenCalledWith(mockMasterGain);
       expect(mockMasterGain.connect).toHaveBeenCalledWith(mockLimiter);
       expect(mockLimiter.connect).toHaveBeenCalledWith(mockAnalyser);
@@ -430,6 +445,22 @@ describe("AudioEngine", () => {
       expect(LFO).toHaveBeenCalledWith(mockCtx, "sine", 8);
       const lfo = (LFO as unknown as Mock).mock.results[0].value;
       expect(lfo.setDepth).toHaveBeenCalledWith(50);
+    });
+
+    it("setMood() debería sumar su afinación y su vibrato a los del panel, sin pisarlos", async () => {
+      await testEngine.initialize();
+      testEngine.playTone(440);
+      testEngine.setPitchBend(200);
+      testEngine.setModulation(100);
+      testEngine.setMood({ drive: 0.5, shade: 1300, shine: 2, droop: -20, wobble: 7 });
+
+      const osc = (Oscillator as unknown as Mock).mock.results[0].value;
+      const lfo = (LFO as unknown as Mock).mock.results[0].value;
+      const temper = (Temperament as unknown as Mock).mock.results[0].value;
+      expect(osc.setDetune).toHaveBeenLastCalledWith(180);
+      expect(lfo.setDepth).toHaveBeenLastCalledWith(57);
+      expect(temper.set).toHaveBeenCalledWith({ drive: 0.5, shade: 1300, shine: 2 });
+      expect(testEngine.detune).toBe(200); // el control del panel sigue donde estaba
     });
 
     it("setEcho() y setCave() deberían delegar en Effects", () => {
