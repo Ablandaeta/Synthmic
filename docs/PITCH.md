@@ -9,21 +9,21 @@ Effort is relative: **S** is a small change on top of what exists, **M** needs a
 ## Do these first
 
 ### 1. Share a sound with a link · S
-Pack the current sound into the URL. Someone opens it and hears exactly your monster. Every sound already lives in one flat table (`src/synth/params.ts`), so this is encoding 24 numbers, plus a "Copy link" button. It's the cheapest way for the project to travel.
+Pack the current sound into the URL. Someone opens it and hears exactly your monster. Every sound already lives in one flat table (`src/synth/params.ts`), so this is encoding a few dozen numbers, plus a "Copy link" button. It's the cheapest way for the project to travel.
 
-### 2. Plug in a real keyboard · S
-Web MIDI: connect any USB keyboard and the bone keys go down as you play, with velocity making it bite harder. `Performer` already speaks MIDI note numbers. Not every browser supports it (Safari is the usual holdout), so it has to stay optional.
+### 2. Plug in a real keyboard · done, untested on hardware
+Open Controls and press the MIDI button: the bone keys go down as you play, and a harder touch sounds louder. The browser asks for permission first. Not every browser supports it (Safari is the usual holdout), so it stays optional. It still needs someone with a real keyboard to try it.
 
 ### 3. It has moods · done
-Play slowly and it gets sleepy: heavy eyelids, darker sound. Keep a steady rhythm and it's happy. Hammer it, or pull its tongue twice, and it gets angry: red eyes, a rasp over your sound, faster breathing. Ignore it and it drums its claws and hums to get your attention. Leave, and it turns back into furniture. The Temper knob decides how much of that reaches the sound.
+Play slowly and it gets sleepy: it nods off, jolts awake and nods off again, and the sound goes dark. Keep a steady rhythm and it's happy. Hammer it, or pull its tongue twice, and it gets angry: red eyes, a rasp over your sound, faster breathing. Ignore it and it slumps to one side, rolls its eyes, taps its tongue and hums to get your attention. Leave, and it turns back into furniture. The Temper knob decides how much of that reaches the sound.
 
 ## Make it a better instrument
 
-### 4. A looper that chews · M
-Record a phrase; the mimic swallows it and loops it with its jaw moving in time. Layer three or four. It turns "I pressed some keys" into "I made something".
+### 4. A looper that chews · done, one layer
+Press EAT, play, press again: it swallows the phrase and chews it in a loop, jaw moving. The next step is layering three or four. That turns "I pressed some keys" into "I made something".
 
-### 5 and 6. Better sound · S to M
-Volume that works, a filter per note, a growl made of vowels, a mimic that answers you. It has its own list, in order: [SOUND.md](./SOUND.md).
+### 5 and 6. Better sound · mostly done
+Volume that works, a filter per note, vowels, a mimic that answers you. Three ideas are left. The whole list, with measurements: [SOUND.md](./SOUND.md).
 
 ### 7. Arpeggiator and scale lock · S
 Hold a chord and it runs by itself; lock to a scale so nobody plays a wrong note. This is what makes it fun for people who don't play.
@@ -51,4 +51,4 @@ The 3D model already exports as `.glb`. A cleaned-up, watertight STL would let p
 
 ## If I had to pick three
 
-Moods are in, so: share links, MIDI, then the first two items of [the sound list](./SOUND.md). The first makes it spread, the second makes musicians take it seriously, and the third gives them a reason to stay.
+Put it online, share links, then the arpeggiator with scale lock. The first two let it spread, and the third means anyone who opens the link sounds good in ten seconds.
