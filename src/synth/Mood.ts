@@ -22,13 +22,20 @@ export interface Feeling {
   body: {
     /** 0: parece un mueble. 1: dientes, encías y ojos fuera. */
     wake: number;
+    /** 0: líneas rectas. 1: el mueble se curva entero. */
+    pose: number;
+    /** Párpado de arriba y de abajo: 0 cerrado, 1 abierto. */
     lids: number;
+    under: number;
+    /** Ceño: + fruncido, − alicaído. */
+    slant: number;
     pupil: number;
     breathRate: number;
     breathDepth: number;
-    muscle: number;
     shake: number;
     gape: number;
+    /** Comisuras: + sonríe, − puchero. */
+    grin: number;
     /** Inquietud de la lengua. */
     lash: number;
     iris: string;
@@ -41,32 +48,32 @@ export const FEELINGS: Record<MoodName, Feeling> = {
   asleep: {
     title: 'Asleep', line: 'Just furniture. Press a key to wake it.',
     sound: { drive: 0, shade: 700, shine: -12, droop: -60, wobble: 0 },
-    body: { wake: 0, lids: 0, pupil: 0.2, breathRate: 0.6, breathDepth: 1.5, muscle: 0.03, shake: 0, gape: 0, lash: 0, iris: '#ffffff' },
+    body: { wake: 0, pose: 0, lids: 0, under: 0.3, slant: 0, pupil: 0.2, breathRate: 0.6, breathDepth: 0.5, shake: 0, gape: 0, grin: 0, lash: 0, iris: '#ffffff' },
   },
   sleepy: {
     title: 'Sleepy', line: 'The sound goes dark and sinks a little.',
     sound: { drive: 0, shade: 800, shine: -12, droop: -14, wobble: 5 },
-    body: { wake: 0.86, lids: 0.4, pupil: 0.55, breathRate: 0.8, breathDepth: 1.4, muscle: 0.1, shake: 0, gape: 0.03, lash: 0, iris: '#dfe6c4' },
+    body: { wake: 0.92, pose: 0.62, lids: 1, under: 0.72, slant: -0.22, pupil: 0.6, breathRate: 0.8, breathDepth: 1.5, shake: 0, gape: 0, grin: 0, lash: 0, iris: '#d9dcb8' },
   },
   calm: {
     title: 'Calm', line: 'Your sound, untouched.',
     sound: { drive: 0, shade: OPEN, shine: 0, droop: 0, wobble: 0 },
-    body: { wake: 1, lids: 0.94, pupil: 0.2, breathRate: 1.25, breathDepth: 1, muscle: 0.25, shake: 0, gape: 0, lash: 0.05, iris: '#ffffff' },
+    body: { wake: 1, pose: 1, lids: 0.96, under: 1, slant: 0, pupil: 0.24, breathRate: 1.25, breathDepth: 1, shake: 0, gape: 0, grin: 0, lash: 0.05, iris: '#ffffff' },
   },
   happy: {
     title: 'Happy', line: 'Brighter, with a wag in the pitch.',
     sound: { drive: 0, shade: OPEN, shine: 9, droop: 0, wobble: 7 },
-    body: { wake: 1, lids: 1.08, pupil: 0.85, breathRate: 1.7, breathDepth: 1.1, muscle: 0.4, shake: 0, gape: 0.14, lash: 0.4, iris: '#ffffff' },
+    body: { wake: 1, pose: 1.08, lids: 1.12, under: 0.62, slant: 0, pupil: 0.9, breathRate: 1.7, breathDepth: 1.1, shake: 0, gape: 0.12, grin: 0.75, lash: 0.4, iris: '#ffffff' },
   },
   angry: {
     title: 'Angry', line: 'It growls over your sound. Slow down to soothe it.',
     sound: { drive: 0.85, shade: OPEN, shine: 2, droop: -8, wobble: 12 },
-    body: { wake: 1, lids: 0.6, pupil: 0, breathRate: 4.2, breathDepth: 1.7, muscle: 1, shake: 0.7, gape: 0.5, lash: 0.75, iris: '#ff5a2c' },
+    body: { wake: 1, pose: 1.3, lids: 0.74, under: 0.66, slant: 0.52, pupil: 0, breathRate: 4.2, breathDepth: 1.7, shake: 0.7, gape: 0.5, grin: 0.35, lash: 0.75, iris: '#ff5a2c' },
   },
   bored: {
-    title: 'Bored', line: 'Drumming its claws. Play something.',
+    title: 'Bored', line: 'Rolling its eyes. Play something.',
     sound: { drive: 0, shade: OPEN, shine: 0, droop: 0, wobble: 0 },
-    body: { wake: 1, lids: 0.62, pupil: 0.12, breathRate: 0.95, breathDepth: 1, muscle: 0.12, shake: 0, gape: 0, lash: 0, iris: '#ffffff' },
+    body: { wake: 1, pose: 0.8, lids: 0.52, under: 0.94, slant: 0, pupil: 0.14, breathRate: 0.95, breathDepth: 0.8, shake: 0, gape: 0, grin: -0.5, lash: 0, iris: '#ffffff' },
   },
 };
 

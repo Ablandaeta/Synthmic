@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { clamp, lerp, noise3, smoothstep } from '../noise';
 import type { SDF } from '../sdf';
 
-// Lo que comparten encías, párpados y patas: el color de la cera y la forma de un diente.
+// Lo que comparten encías y párpados: el color de la cera y la forma de un diente.
 
 /** Cera rosada: clara en los bultos, granate en los pliegues, como pintada con aguada. */
 export const skin = (out: THREE.Color, x: number, y: number, z: number, ao: number) => {

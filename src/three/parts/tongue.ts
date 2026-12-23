@@ -14,7 +14,8 @@ const RINGS = 120, SIDES = 28;
 
 export interface TongueRig {
   object: THREE.Mesh;
-  update: (time: number, extension: number, energy: number) => void;
+  /** `tap`: tamborilea en la mesa con la punta, 0..1. */
+  update: (time: number, extension: number, energy: number, tap?: number) => void;
 }
 
 export const createTongue = (m: Materials): TongueRig => {
@@ -48,15 +49,18 @@ export const createTongue = (m: Materials): TongueRig => {
   const lift = new THREE.Vector3(), side = new THREE.Vector3();
   const du = new THREE.Vector3(), dv = new THREE.Vector3(), n = new THREE.Vector3();
 
-  const update = (time: number, extension: number, energy: number) => {
+  const update = (time: number, extension: number, energy: number, tap = 0) => {
     PATH.forEach(([x, y, z], i) => {
       const free = smoothstep(6.5, 12, i); // solo se mueve suelta la parte de la mesa
       const over = smoothstep(3, 6, i) * (1 - free);
       const wave = Math.sin(time * 1.1 - i * 0.75);
       const lash = Math.sin(time * 5.2 - i * 1.05) * energy;
+      // Tres golpes y una pausa.
+      const beat = time % 1.5;
+      const knock = beat < 1.05 ? tap * Math.abs(Math.sin((beat / 0.35) * Math.PI)) * 0.62 * smoothstep(8.6, 12, i) : 0;
       points[i].set(
         x + over * (wave * 0.025 + lash * 0.05) + free * lash * 0.12,
-        y + over * (0.012 * Math.sin(time * 1.6 - i) + energy * 0.05) + free * Math.max(0, Math.sin(time * 0.7) * 0.18 + energy * 0.4) * smoothstep(9, 12, i),
+        y + over * (0.012 * Math.sin(time * 1.6 - i) + energy * 0.05) + free * Math.max(0, Math.sin(time * 0.7) * 0.18 + energy * 0.4) * smoothstep(9, 12, i) + knock,
         z + free * (wave * 0.16 + lash * 0.42),
       );
     });
