@@ -3,7 +3,7 @@ import { fromUnit, type ParamId } from './params';
 
 export interface Preset { name: string; line: string; patch: Partial<Patch> }
 
-// Los tres bultos de la mejilla derecha.
+// Los tres botones de hueso del panel.
 export const PRESETS: Preset[] = [
   {
     name: 'Growl', line: 'One voice, all throat',

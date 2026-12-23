@@ -9,7 +9,7 @@ export type ParamId =
   | 'lowCut' | 'highCut' | 'bite' | 'glide'
   | 'voices' | 'wave' | 'wobble' | 'volume'
   | 'echo' | 'cave' | 'pitch' | 'mod'
-  | 'octave' | 'hold' | 'tongue';
+  | 'octave' | 'hold' | 'tongue' | 'temper';
 
 export interface ParamDef {
   label: string;
@@ -64,6 +64,7 @@ export const PARAMS: Record<ParamId, ParamDef> = {
   octave: { label: 'Octave', hint: 'Shifts every key', min: -2, max: 2, initial: 0, step: 1, format: signed },
   hold: { label: 'Hold', hint: 'Notes keep ringing until you switch it off', min: 0, max: 1, initial: 0, step: 1, format: (v) => (v ? 'on' : 'off') },
   tongue: { label: 'Tongue', hint: 'In or out', min: 0, max: 1, initial: 1, step: 1, format: (v) => (v ? 'out' : 'in') },
+  temper: { label: 'Temper', hint: 'How much its mood changes your sound', min: 0, max: 1, initial: 0.6, format: percent },
 };
 
 export const PARAM_IDS = Object.keys(PARAMS) as ParamId[];

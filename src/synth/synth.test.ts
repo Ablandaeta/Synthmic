@@ -12,6 +12,7 @@ const createEngine = () => ({
   playTone: vi.fn(), stopTone: vi.fn(), stopAll: vi.fn(),
   setEnvelope: vi.fn(), setEQBand: vi.fn(), setGlissando: vi.fn(), setPolyphony: vi.fn(), setWaveform: vi.fn(),
   setModulation: vi.fn(), setModulationRate: vi.fn(), setVolume: vi.fn(), setEcho: vi.fn(), setCave: vi.fn(), setPitchBend: vi.fn(),
+  setMood: vi.fn(),
 });
 
 describe('params', () => {
@@ -121,5 +122,58 @@ describe('Instrument', () => {
     vi.runAllTimers();
     expect(engine.playTone).toHaveBeenCalledTimes(played);
     expect(engine.stopAll).toHaveBeenCalled();
+  });
+
+  describe('humor', () => {
+    it('Temper a cero debería dejar el sonido intacto aunque esté furioso', () => {
+      mimic.patch.set('temper', 0);
+      mimic.mood.force('angry');
+      mimic.tick(0.1);
+      const { drive, shine, droop, wobble, shade } = engine.setMood.mock.lastCall![0];
+      expect([drive, shine, droop + 0, wobble]).toEqual([0, 0, 0, 0]);
+      expect(shade).toBe(20000);
+    });
+
+    it('tick() solo debería hablarle al motor cuando algo cambia', () => {
+      for (let i = 0; i < 20; i++) mimic.tick(0.02);
+      expect(engine.setMood).toHaveBeenCalledTimes(1);
+      mimic.mood.force('happy');
+      mimic.tick(0.02);
+      expect(engine.setMood).toHaveBeenCalledTimes(2);
+    });
+
+    it('no debería tararear hasta que alguien haya tocado', () => {
+      vi.useFakeTimers();
+      mimic.hum();
+      vi.runAllTimers();
+      expect(engine.playTone).not.toHaveBeenCalled();
+    });
+
+    it('tararear no debería apretar teclas ni quedarse colgado, ni con Hold', () => {
+      vi.useFakeTimers();
+      mimic.performer.noteOn(60);
+      mimic.performer.noteOff(60);
+      mimic.patch.set('hold', 1);
+      engine.playTone.mockClear(); engine.stopTone.mockClear();
+      mimic.hum();
+      vi.advanceTimersByTime(100);
+      expect(engine.playTone).toHaveBeenCalledTimes(1);
+      expect(mimic.performer.busy).toBe(false);
+      vi.runAllTimers();
+      expect(engine.playTone).toHaveBeenCalledTimes(4);
+      expect(engine.stopTone).toHaveBeenCalledTimes(4);
+    });
+
+    it('tocar una tecla debería callarlo', () => {
+      vi.useFakeTimers();
+      mimic.performer.noteOn(60);
+      mimic.performer.noteOff(60);
+      mimic.hum();
+      vi.advanceTimersByTime(100);
+      engine.playTone.mockClear();
+      mimic.performer.noteOn(72);
+      vi.runAllTimers();
+      expect(engine.playTone).toHaveBeenCalledTimes(1);
+    });
   });
 });
