@@ -25,6 +25,10 @@ export class LFO {
     this.depthGain.connect(output);
   }
 
+  disconnect(output: AudioParam) {
+    this.depthGain.disconnect(output);
+  }
+
   setDepth(value: number) {
     this.depthGain.gain.value = value;
   }

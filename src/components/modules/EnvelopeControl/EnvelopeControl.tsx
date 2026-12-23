@@ -61,6 +61,7 @@ export const EnvelopeControl = () => {
     synth.setPolyphony(rounded);
     if (rounded !== 1) {
       setGlissando(0);
+      synth.setGlissando(0);
     }
   };
 

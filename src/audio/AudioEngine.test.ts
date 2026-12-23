@@ -4,6 +4,7 @@ import { AudioEngine } from "./AudioEngine";
 import { Oscillator } from "./Oscillator";
 import { LFO } from "./LFO";
 import { EQ } from "./EQ";
+import { Effects } from "./Effects";
 
 // Mock de las clases satélite
 vi.mock("./Oscillator", () => {
@@ -24,6 +25,7 @@ vi.mock("./LFO", () => {
       return {
         start: vi.fn(),
         setDepth: vi.fn(),
+        setRate: vi.fn(),
       };
     }),
   };
@@ -42,10 +44,25 @@ vi.mock("./EQ", () => {
   };
 });
 
+vi.mock("./Effects", () => {
+  return {
+    Effects: vi.fn().mockImplementation(function() {
+      return {
+        input: {}, // dummy sub-node para el EQ
+        connectOutput: vi.fn(),
+        setEcho: vi.fn(),
+        setCave: vi.fn(),
+      };
+    }),
+  };
+});
+
 describe("AudioEngine", () => {
   // Declaración de Mocks y Typings en lo alto
   let mockCtx: Partial<AudioContext>;
   let mockMasterGain: Partial<GainNode>;
+  let mockLimiter: Partial<DynamicsCompressorNode>;
+  let mockAnalyser: Partial<AnalyserNode>;
   let testEngine: AudioEngine;
 
   interface MockGlobals {
@@ -64,10 +81,23 @@ describe("AudioEngine", () => {
       } as unknown as AudioParam,
     };
 
+    const param = () => ({ value: 0 }) as AudioParam;
+    mockLimiter = {
+      connect: vi.fn(),
+      threshold: param(), knee: param(), ratio: param(), attack: param(), release: param(),
+    };
+    mockAnalyser = {
+      connect: vi.fn(),
+      fftSize: 0,
+      getFloatTimeDomainData: vi.fn((buffer: Float32Array) => { buffer.fill(0.5); }),
+    };
+
     mockCtx = {
       state: "suspended",
       resume: vi.fn().mockResolvedValue(undefined),
       createGain: vi.fn().mockReturnValue(mockMasterGain),
+      createDynamicsCompressor: vi.fn().mockReturnValue(mockLimiter),
+      createAnalyser: vi.fn().mockReturnValue(mockAnalyser),
       destination: {} as AudioDestinationNode,
       currentTime: 0,
     };
@@ -100,10 +130,14 @@ describe("AudioEngine", () => {
       expect(mockCtx.createGain).toHaveBeenCalledTimes(1);
       expect(EQ).toHaveBeenCalledTimes(1);
       
-      // Routing interno modificado: EQ -> MasterGain -> Destination
+      // Routing: EQ -> Efectos -> MasterGain -> Limitador -> Analizador -> Destination
       const eqMock = (EQ as unknown as Mock).mock.results[0].value;
-      expect(eqMock.connectOutput).toHaveBeenCalledWith(mockMasterGain);
-      expect(mockMasterGain.connect).toHaveBeenCalledWith(mockCtx.destination);
+      const fxMock = (Effects as unknown as Mock).mock.results[0].value;
+      expect(eqMock.connectOutput).toHaveBeenCalledWith(fxMock.input);
+      expect(fxMock.connectOutput).toHaveBeenCalledWith(mockMasterGain);
+      expect(mockMasterGain.connect).toHaveBeenCalledWith(mockLimiter);
+      expect(mockLimiter.connect).toHaveBeenCalledWith(mockAnalyser);
+      expect(mockAnalyser.connect).toHaveBeenCalledWith(mockCtx.destination);
     });
 
     it("debería tener las propiedades y valores por defecto definidos (Caja Negra mediante getters)", () => {
@@ -339,6 +373,75 @@ describe("AudioEngine", () => {
 
       // Oscillator constructor should only have been called once (first note)
       expect(Oscillator).toHaveBeenCalledTimes(1);
+    });
+
+    it("playTone() debería despertar el audio si nadie hizo clic todavía", () => {
+      testEngine.playTone(440);
+      expect(mockCtx.resume).toHaveBeenCalledTimes(1);
+    });
+
+    it("al salir de mono con una nota apretada, no debería deslizar una voz muerta al volver", () => {
+      testEngine.setPolyphony(1);
+      testEngine.setGlissando(0.5);
+      testEngine.playTone(262);
+      const vieja = (Oscillator as unknown as Mock).mock.results[0].value;
+
+      testEngine.setPolyphony(4);
+      testEngine.stopTone(262);
+      testEngine.setPolyphony(1);
+      testEngine.playTone(330);
+
+      expect(vieja.glideFrequency).not.toHaveBeenCalled();
+      expect(Oscillator).toHaveBeenCalledTimes(2);
+    });
+
+    it("en mono debería volver a la tecla que sigue apretada al soltar la última", () => {
+      testEngine.setPolyphony(1);
+      testEngine.setGlissando(0.5);
+      testEngine.playTone(262);
+      testEngine.playTone(330);
+      const osc = (Oscillator as unknown as Mock).mock.results[0].value;
+
+      testEngine.stopTone(330);
+
+      expect(osc.stop).not.toHaveBeenCalled();
+      expect(osc.glideFrequency).toHaveBeenLastCalledWith(262, 1);
+    });
+
+    it("stopAll() debería soltar todas las voces", () => {
+      testEngine.playTone(100);
+      testEngine.playTone(200);
+      testEngine.stopAll();
+      const oscs = (Oscillator as unknown as Mock).mock.results.map((r) => r.value);
+      oscs.forEach((osc) => expect(osc.stop).toHaveBeenCalledTimes(1));
+    });
+  });
+
+  describe("Modulación, efectos y medidor", () => {
+    beforeEach(() => {
+      testEngine = createAudioEngine();
+    });
+
+    it("debería recordar la modulación pedida antes de initialize()", async () => {
+      testEngine.setModulation(100);
+      testEngine.setModulationRate(8);
+      await testEngine.initialize();
+
+      expect(LFO).toHaveBeenCalledWith(mockCtx, "sine", 8);
+      const lfo = (LFO as unknown as Mock).mock.results[0].value;
+      expect(lfo.setDepth).toHaveBeenCalledWith(50);
+    });
+
+    it("setEcho() y setCave() deberían delegar en Effects", () => {
+      const fx = (Effects as unknown as Mock).mock.results[0].value;
+      testEngine.setEcho(0.4);
+      testEngine.setCave(0.6);
+      expect(fx.setEcho).toHaveBeenCalledWith(0.4);
+      expect(fx.setCave).toHaveBeenCalledWith(0.6);
+    });
+
+    it("level debería devolver el RMS de la salida", () => {
+      expect(testEngine.level).toBeCloseTo(0.5);
     });
   });
 });

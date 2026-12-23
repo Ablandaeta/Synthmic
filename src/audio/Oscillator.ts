@@ -11,6 +11,8 @@ export class Oscillator {
   private envelope: Envelope;
   private osc: OscillatorNode;
   private envGain: GainNode;
+  private lfo?: LFO;
+  private stopping = false;
 
   constructor(
     ctx: AudioContext,
@@ -31,6 +33,7 @@ export class Oscillator {
     this.osc.type = WaveType;
 
     // Conectar el LFO al detune del oscilador
+    this.lfo = lfo;
     if (lfo) {
       lfo.connect(this.osc.detune);
     }
@@ -66,6 +69,8 @@ export class Oscillator {
 
   // Metodo para detener y la fase de Release
   stop() {
+    if (this.stopping) return;
+    this.stopping = true;
     const now = this.ctx.currentTime;
 
     const { release } = this.envelope;
@@ -82,8 +87,10 @@ export class Oscillator {
         this.osc.stop();
         this.osc.disconnect();
         this.envGain.disconnect();
+        // Sin esto el LFO guarda una conexión por cada nota tocada
+        this.lfo?.disconnect(this.osc.detune);
       },
-      (safeRelease * 2 + 2) * 1000,
+      (safeRelease + 0.1) * 1000,
     );
   }
 
