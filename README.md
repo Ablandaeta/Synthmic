@@ -2,6 +2,8 @@
 
 ![Synthmic en 3D](./public/og.jpg)
 
+**[Tócalo aquí](https://ablandaeta.github.io/Synthmic/)**
+
 Un sintetizador web que además es un **Mimic** (imitador) de Dungeons & Dragons, creado para aprender cómo funciona el audio en navegadores. Construido con **React 19**, **three.js**, **Vite 7**, **TypeScript** y **pnpm**.
 
 | Ruta | Qué hay |
@@ -67,6 +69,10 @@ pnpm test
 # Linting de código
 pnpm lint
 ```
+
+## 🌍 Publicación
+
+Cada push pasa por lint, tests y build en GitHub Actions ([site.yml](./.github/workflows/site.yml)). Lo que llega a `main` se publica solo en GitHub Pages.
 
 ## 📁 Estructura del Proyecto
 
