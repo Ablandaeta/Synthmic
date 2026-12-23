@@ -8,19 +8,23 @@ Un sintetizador web que además es un **Mimic** (imitador) de Dungeons & Dragons
 | --- | --- |
 | `#` | Portada: el mimic en 3D detrás del texto, ya tocable |
 | `#play` | El instrumento a pantalla completa |
-| `#flat` | El mismo panel en plano, en SVG: para tocar sin WebGL y para probar dónde va cada control |
+| `#flat` | El mismo mimic en plano, tallado como un bajorrelieve: para tocar sin WebGL y para probar dónde va cada control |
 | `#classic` | El sintetizador 2D original |
 
 ## 🎹 Características
 
-- **Modelo 3D tocable**: 44 teclas, 8 faders, 9 perillas, 4 ruedas, palanca de octava, interruptores y botones de hueso, todos conectados al motor
+- **Modelo 3D tocable**: 44 teclas, 8 faders, perillas, 4 ruedas, palanca de octava, interruptores y botones de hueso, todos conectados al motor
 - **Una criatura, no un decorado**: los ojos siguen el cursor y las notas, la mandíbula se abre con el volumen y la lengua se esconde si la tocas
 - **Humores**: tocar con calma lo pone contento, aporrearlo lo enfada y dejarlo solo lo aburre hasta que se duerme y parece un mueble. Cada humor cambia el cuerpo y el sonido; la perilla Temper decide cuánto
+- **Contesta**: toca una frase y para. Averigua tu tono y te responde según su humor
+- **Come**: el botón EAT se traga lo que tocas y lo mastica en bucle hasta que lo haces eructar
+- **Habla**: con Talk arriba, la rueda Mod dice «uh», «ah», «ih» y los labios hacen el mismo gesto
 - **Un solo cuerpo**: madera, cuero, hierro y carne se deforman juntos, como una escultura de cera que respira
-- **Osciladores**: sawtooth, sine, square y triangle, hasta 16 voces
+- **Voces**: hasta 16, cada una con dos osciladores (sawtooth, sine, square o triangle), sub, aire y su propio filtro con envolvente
+- **Pulsación**: cerca del borde de la tecla suena más fuerte; también con `Shift` o con un teclado MIDI
 - **Control ADSR**, **glissando** monofónico, pitch bend y vibrato
 - **Filtros y ecualizador**: 6 bandas con resonancia
-- **Eco y cueva**: delay y reverb generada, sin archivos de audio
+- **Espacio**: coro estéreo, eco que rebota de lado a lado y una cueva que va del armario a la caverna, todo generado, sin archivos de audio
 - **3 presets** y un **d20** que inventa un sonido nuevo en cada tirada
 - **Exportar el modelo** como `.glb` desde la portada
 - **Controles accesibles**: un cajón con los mismos parámetros como deslizadores nativos
@@ -80,30 +84,41 @@ src/
 │   └── layout/         # Layout principal (SynthChassis, Rack, ModulePanel)
 ├── audio/
 │   ├── AudioEngine.ts  # Motor de síntesis de audio
+│   ├── Voice.ts        # Una nota: osciladores, sub, aire y filtro propio
 │   ├── Oscillator.ts   # Generadores de ondas con envolvente ADSR
+│   ├── envelope.ts     # Subidas y bajadas de la envolvente
+│   ├── Vowel.ts        # El filtro que dice vocales, y la forma de los labios
+│   ├── Looper.ts       # El estómago: graba, mastica y eructa (AudioWorklet)
+│   ├── chew.ts         # Cómo se mastica una frase
 │   ├── LFO.ts          # Oscilador de baja frecuencia
 │   ├── EQ.ts           # Ecualizador de 6 bandas
 │   ├── Temperament.ts  # Cómo tiñe el humor al sonido
-│   ├── Effects.ts      # Eco y reverb de cueva
+│   ├── Effects.ts      # Coro, eco y reverb de cueva
 │   └── *.test.ts       # Tests unitarios
 ├── synth/              # El instrumento, sin React ni 3D
 │   ├── params.ts       # Tabla única de parámetros (rango, curva, texto, efecto)
 │   ├── PatchStore.ts   # Fuente única de verdad del sonido actual
 │   ├── Performer.ts    # De teclas a notas: hold y octavas
 │   ├── Mood.ts         # El carácter: de cómo tocas a cómo se siente
+│   ├── Stomach.ts      # Qué hace el botón EAT en cada momento
+│   ├── answer.ts       # Escucha tu frase y se inventa una respuesta
+│   ├── midi.ts         # Teclados MIDI
 │   ├── panelLayout.ts  # Dónde va cada control, en 2D y en 3D
 │   ├── presets.ts      # Presets y tirada del d20
 │   └── song.ts         # La canción de demostración
 ├── three/              # El mimic en 3D
 │   ├── parts/          # Cada pieza del modelo (dientes, ojos, lengua, panel...)
 │   ├── warp.ts         # La deformación que mueve todo el cuerpo como una sola masa
-│   ├── sdf.ts          # Carne esculpida con campos de distancia
-│   ├── textures.ts     # Madera, cuero, hueso y encía pintados en canvas
+│   ├── gestures.ts     # Los gestos de cada humor, los muelles y el parpadeo
+│   ├── painters.ts     # Madera, cuero, hueso y carne como funciones puras
+│   ├── textures.ts     # Los convierte en texturas
+│   ├── shapes.ts, fields.ts # Formas de la carne, sin three.js
+│   ├── sdf.ts          # Las convierte en mallas
 │   ├── views.ts        # Encuadres de cámara
 │   └── MimicScene.ts   # Escena, puntero y animación
 ├── pages/
 │   ├── Home/           # Portada y modo tocar
-│   ├── Flat/           # El panel en plano (SVG)
+│   ├── Flat/           # El mimic en plano: relieve tallado en un worker (carve, clay) y mandos en SVG
 │   └── Classic/        # El sintetizador 2D original
 ├── context/
 │   ├── SynthContext.tsx # Contexto React para el motor de audio
@@ -125,7 +140,8 @@ src/
 2. Abre http://localhost:5173
 3. Toca con el ratón, con el dedo o con el teclado de la computadora:
    - `A` a `;` son las teclas blancas; `W E T Y U O P`, las negras
-   - `Z` y `X` bajan y suben una octava; `Esc` sale del modo tocar
+   - `Shift` toca más fuerte; `Espacio` le da de comer; `Z` y `X` bajan y suben una octava; `Esc` sale
+   - Con un teclado MIDI: abre Controls y pulsa el botón de MIDI
 4. Arrastra cualquier perilla, fader o rueda arriba y abajo (`Shift` para ajustar fino, o la rueda del ratón)
 5. Arrastra la mesa para girar la cámara, y haz clic en el d20 para un sonido nuevo
 
