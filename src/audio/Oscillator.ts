@@ -1,11 +1,8 @@
 import { LFO } from "./LFO";
+import { fall, rise, type Envelope } from "./envelope";
 
-export interface Envelope {
-  attack: number; // Tiempo en segundos (0.005 a 2s)
-  decay: number; // Tiempo en segundos (0.005 a 2s)
-  sustain: number; // Nivel de volumen (0.1 a 1)
-  release: number; // Tiempo en segundos (0.005 a 5s)
-}
+export type { Envelope };
+
 export class Oscillator {
   private ctx: AudioContext;
   private envelope: Envelope;
@@ -52,35 +49,14 @@ export class Oscillator {
   }
   // Metodo para iniciar la fase de Attack, Decay y Sustain
   start() {
-    const now = this.ctx.currentTime;
-    const { attack, decay, sustain } = this.envelope;
-    this.envGain.gain.cancelScheduledValues(now);
-    this.envGain.gain.setValueAtTime(0, now);
-    // Attack
-    const safeAttack = Math.max(attack, 0.005);
-    this.envGain.gain.linearRampToValueAtTime(1, now + safeAttack);
-    // Decay y Sustain
-    const safeDecay = Math.max(decay, 0.005);
-    this.envGain.gain.linearRampToValueAtTime(
-      sustain,
-      now + safeAttack + safeDecay,
-    );
+    rise(this.envGain.gain, this.envelope, this.ctx.currentTime);
   }
 
   // Metodo para detener y la fase de Release
   stop() {
     if (this.stopping) return;
     this.stopping = true;
-    const now = this.ctx.currentTime;
-
-    const { release } = this.envelope;
-    const currentGain = this.envGain.gain.value;
-
-    this.envGain.gain.cancelScheduledValues(now);
-    this.envGain.gain.setValueAtTime(currentGain, now);
-
-    const safeRelease = Math.max(release, 0.005);
-    this.envGain.gain.linearRampToValueAtTime(0, now + safeRelease);
+    const release = fall(this.envGain.gain, this.envelope, this.ctx.currentTime);
 
     setTimeout(
       () => {
@@ -90,8 +66,12 @@ export class Oscillator {
         // Sin esto el LFO guarda una conexión por cada nota tocada
         this.lfo?.disconnect(this.osc.detune);
       },
-      (safeRelease + 0.1) * 1000,
+      (release + 0.1) * 1000,
     );
+  }
+
+  setWaveform(type: OscillatorType) {
+    this.osc.type = type;
   }
 
   setDetune(cents: number) {
