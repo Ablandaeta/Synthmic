@@ -1,18 +1,26 @@
 # Synthmic - A D&D Mimic Synthesizer
 
-![Synthmic Concept](./public/SynthmicConcept.png)
+![Synthmic en 3D](./public/og.jpg)
 
-Un sintetizador web tematizado como un **Mimic** (imitador) del Dungeons & Dragons, creado para aprender cómo funciona el audio en navegadores. Construido con **React 19**, **Vite 7**, **TypeScript** y **pnpm**.
+Un sintetizador web que además es un **Mimic** (imitador) de Dungeons & Dragons, creado para aprender cómo funciona el audio en navegadores. Construido con **React 19**, **three.js**, **Vite 7**, **TypeScript** y **pnpm**.
+
+| Ruta | Qué hay |
+| --- | --- |
+| `#` | Portada: el mimic en 3D detrás del texto, ya tocable |
+| `#play` | El instrumento a pantalla completa |
+| `#classic` | El sintetizador 2D original |
 
 ## 🎹 Características
 
-- **Teclado Sintetizador**: 13 teclas (octava completa con sostenidos)
-- **Osciladores**: Generación de ondas de audio (sawtooth, sine, square, triangle)
-- **Control ADSR**: Attack, Decay, Sustain, Release para moldeamiento de sonido
-- **Glissando**: Deslizamiento monofónico entre notas con control de velocidad
-- **Ecualizador**: EQ de 6 bandas con control independiente
-- **UI Tematizada**: Diseño visual inspirado en un Mimic del D&D
-- **Aprendizaje Interactivo**: Código fuente educativo sobre Web Audio API
+- **Modelo 3D tocable**: 44 teclas, 8 faders, 8 perillas, 4 ruedas, palanca de octava e interruptores, todos conectados al motor
+- **Una criatura, no un decorado**: los ojos siguen el cursor y las notas, la mandíbula se abre con el volumen y la lengua se esconde si la tocas
+- **Osciladores**: sawtooth, sine, square y triangle, hasta 16 voces
+- **Control ADSR**, **glissando** monofónico, pitch bend y vibrato
+- **Filtros y ecualizador**: 6 bandas con resonancia
+- **Eco y cueva**: delay y reverb generada, sin archivos de audio
+- **3 presets** y un **d20** que inventa un sonido nuevo en cada tirada
+- **Exportar el modelo** como `.glb` desde la portada
+- **Controles accesibles**: un cajón con los mismos parámetros como deslizadores nativos
 
 ## 🛠 Stack Tecnológico
 
@@ -20,6 +28,7 @@ Un sintetizador web tematizado como un **Mimic** (imitador) del Dungeons & Drago
 - **Build Tool**: Vite 7
 - **Package Manager**: pnpm
 - **Testing**: Vitest + React Testing Library + jsdom
+- **3D**: three.js, con geometría y texturas generadas por código
 - **Audio**: Web Audio API
 - **Linting**: ESLint + TypeScript ESLint
 
@@ -64,14 +73,30 @@ src/
 |   |       ├── component.tsx      # componente en si
 |   |       └── component.test.tsx # test del componente
 |   |
-│   ├── modules/        # Módulos funcionales (Keyboard, WaveformSelector, EnvelopeControl, EqModule, Wheels)
+│   ├── modules/        # Módulos funcionales (Keyboard, EnvelopeControl, MimicStage, ControlsDrawer...)
 │   └── layout/         # Layout principal (SynthChassis, Rack, ModulePanel)
 ├── audio/
 │   ├── AudioEngine.ts  # Motor de síntesis de audio
 │   ├── Oscillator.ts   # Generadores de ondas con envolvente ADSR
 │   ├── LFO.ts          # Oscilador de baja frecuencia
 │   ├── EQ.ts           # Ecualizador de 6 bandas
+│   ├── Effects.ts      # Eco y reverb de cueva
 │   └── *.test.ts       # Tests unitarios
+├── synth/              # El instrumento, sin React ni 3D
+│   ├── params.ts       # Tabla única de parámetros (rango, curva, texto, efecto)
+│   ├── PatchStore.ts   # Fuente única de verdad del sonido actual
+│   ├── Performer.ts    # De teclas a notas: hold y octavas
+│   ├── presets.ts      # Presets y tirada del d20
+│   └── song.ts         # La canción de demostración
+├── three/              # El mimic en 3D
+│   ├── parts/          # Cada pieza del modelo (dientes, ojos, lengua, panel...)
+│   ├── sdf.ts          # Carne esculpida con campos de distancia
+│   ├── textures.ts     # Madera, cuero, hueso y encía pintados en canvas
+│   ├── views.ts        # Encuadres de cámara
+│   └── MimicScene.ts   # Escena, puntero y animación
+├── pages/
+│   ├── Home/           # Portada y modo tocar
+│   └── Classic/        # El sintetizador 2D original
 ├── context/
 │   ├── SynthContext.tsx # Contexto React para el motor de audio
 │   └── SynthProvider.tsx# Proveedor del contexto
@@ -90,13 +115,13 @@ src/
 
 1. Inicia el servidor de desarrollo: `pnpm dev`
 2. Abre http://localhost:5173
-3. **Presiona las teclas del teclado** para tocar notas
-4. Ajusta los **controles** (Knobs) para modificar:
-   - Oscilador (forma de onda)
-   - ADSR (envolvente de sonido)
-   - Glissando (deslizamiento entre notas)
-   - EQ (ecualización de 6 bandas)
-   - Volumen y modulación
+3. Toca con el ratón, con el dedo o con el teclado de la computadora:
+   - `A` a `;` son las teclas blancas; `W E T Y U O P`, las negras
+   - `Z` y `X` bajan y suben una octava; `Esc` sale del modo tocar
+4. Arrastra cualquier perilla, fader o rueda arriba y abajo (`Shift` para ajustar fino, o la rueda del ratón)
+5. Arrastra la mesa para girar la cámara, y haz clic en el d20 para un sonido nuevo
+
+El código para añadir un control está en un solo lugar: una entrada en `src/synth/params.ts` y una pieza en `src/three/parts/`.
 
 ## 🎵 Características de Audio
 
@@ -169,7 +194,7 @@ Para añadir nuevas características:
 
 1. Crea componentes en `src/components/`
 2. Lógica de audio en `src/audio/`
-3. Tipos en `src/types/index.ts`
+3. Parámetros del instrumento en `src/synth/params.ts`
 4. Añade tests en `*.test.ts` junto al archivo
 5. Ejecuta `pnpm lint` y `pnpm test` antes de commitear
 
