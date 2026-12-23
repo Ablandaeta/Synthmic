@@ -12,12 +12,12 @@ describe('<ControlsDrawer />', () => {
   let patch: PatchStore;
   beforeEach(() => { patch = new PatchStore(engine); });
 
-  it('debería ofrecer todos los controles que cambian el sonido', () => {
+  it('debería ofrecer todos los controles del panel', () => {
     render(<ControlsDrawer patch={patch} onClose={vi.fn()} />);
-    // El bend vuelve solo al centro y la lengua no suena.
-    const audible = PARAM_IDS.filter((id) => id !== 'pitch' && id !== 'tongue');
-    expect(screen.getAllByRole('slider')).toHaveLength(audible.length);
-    for (const id of audible) expect(screen.getByRole('slider', { name: new RegExp(`^${PARAMS[id].label}`) })).toBeInTheDocument();
+    // El bend vuelve solo al centro: en un cajón no tiene sentido.
+    const steady = PARAM_IDS.filter((id) => id !== 'pitch');
+    expect(screen.getAllByRole('slider')).toHaveLength(steady.length);
+    for (const id of steady) expect(screen.getByRole('slider', { name: new RegExp(`^${PARAMS[id].label}`) })).toBeInTheDocument();
   });
 
   it('debería escribir en el patch al mover un deslizador', () => {

@@ -7,8 +7,8 @@ const GROUPS: { title: string; ids: ParamId[] }[] = [
   { title: 'Voice', ids: ['wave', 'octave', 'voices', 'glide', 'hold'] },
   { title: 'Shape', ids: ['attack', 'decay', 'sustain', 'release'] },
   { title: 'Tone', ids: ['lowCut', 'highCut', 'bite', 'eq1', 'eq2', 'eq3', 'eq4'] },
-  { title: 'Movement', ids: ['mod', 'wobble'] },
-  { title: 'Space', ids: ['echo', 'cave', 'volume'] },
+  { title: 'Effects', ids: ['mod', 'wobble', 'echo', 'cave', 'volume'] },
+  { title: 'Beast', ids: ['temper', 'tongue'] },
 ];
 
 interface ControlsDrawerProps {

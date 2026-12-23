@@ -63,7 +63,7 @@ export const MimicStage = ({ mimic, onReady, onPreset, onRoll }: MimicStageProps
       )}
       {status.phase === 'failed' && (
         <p className="stage__failed" role="alert">
-          This browser can’t draw the 3D mimic. <a href="#classic">The 2D one still bites.</a>
+          This browser can’t draw the 3D mimic. <a href="#flat">The flat one still bites.</a>
         </p>
       )}
       {hint && (
