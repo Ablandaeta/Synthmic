@@ -4,9 +4,9 @@ import sketch from '@/assets/sketch.jpg';
 import { Logo } from '@/components/atoms/Logo';
 import { ControlsDrawer } from '@/components/modules/ControlsDrawer';
 import { MimicStage } from '@/components/modules/MimicStage';
-import { COMPUTER_KEY_MAP } from '@/data/note';
-import { useKeyboard } from '@/hooks';
+import { useMimicKeys } from '@/hooks/useMimicKeys';
 import type { Instrument } from '@/synth/Instrument';
+import { FEELINGS, type MoodName } from '@/synth/Mood';
 import type { MimicScene } from '@/three/MimicScene';
 import type { ViewName } from '@/three/views';
 
@@ -15,12 +15,15 @@ interface HomeProps {
   playing: boolean;
 }
 
-const MIDDLE_C = 60;
 const REPO = 'https://github.com/Ablandaeta/Synthmic';
 
 // El teclado de la PC tal y como toca el mimic: negras arriba, blancas abajo.
 const BLACK_ROW = ['W', 'E', '', 'T', 'Y', 'U', '', 'O', 'P'];
 const WHITE_ROW = ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', ';'];
+
+const TRY_MOODS: MoodName[] = ['asleep', 'sleepy', 'happy', 'angry', 'bored'];
+
+const leave = () => { if (window.location.hash === '#play') window.location.hash = ''; };
 
 const verdict = (roll: number) => {
   if (roll === 1) return 'A 1. It yawned.';
@@ -40,6 +43,8 @@ export const Home = ({ mimic, playing }: HomeProps) => {
   const view = useRef<ViewName>('hero');
   const scroll = useRef(0);
   const singing = useSyncExternalStore(mimic.subscribeSinging, () => mimic.isSinging);
+  const mood = useSyncExternalStore(mimic.mood.subscribe, () => mimic.mood.name);
+  const { title, line } = FEELINGS[mood];
 
   const onReady = useCallback((next: MimicScene | null) => {
     scene.current = next;
@@ -68,26 +73,7 @@ export const Home = ({ mimic, playing }: HomeProps) => {
 
   const toggleSong = () => { if (mimic.isSinging) mimic.hush(); else void mimic.sing(); };
 
-  // ── Teclado de la computadora ──
-  const onKeyDown = useCallback((key: string) => {
-    const { patch, performer } = mimic;
-    if (key === 'z') patch.set('octave', patch.get('octave') - 1);
-    else if (key === 'x') patch.set('octave', patch.get('octave') + 1);
-    else if (key === 'escape' && window.location.hash === '#play') window.location.hash = '';
-    else if (COMPUTER_KEY_MAP[key] !== undefined) performer.noteOn(MIDDLE_C + COMPUTER_KEY_MAP[key]);
-  }, [mimic]);
-  const onKeyUp = useCallback((key: string) => {
-    if (COMPUTER_KEY_MAP[key] !== undefined) mimic.performer.noteOff(MIDDLE_C + COMPUTER_KEY_MAP[key]);
-  }, [mimic]);
-  useKeyboard(onKeyDown, onKeyUp);
-
-  useEffect(() => {
-    // El sinte 2D pudo cambiar el motor mientras tanto.
-    mimic.patch.applyAll();
-    const hush = () => mimic.hush();
-    window.addEventListener('blur', hush);
-    return () => { window.removeEventListener('blur', hush); hush(); };
-  }, [mimic]);
+  useMimicKeys(mimic, leave);
 
   // ── Cámara: sigue a la sección visible, o se planta delante al tocar ──
   useEffect(() => {
@@ -145,6 +131,7 @@ export const Home = ({ mimic, playing }: HomeProps) => {
         <>
           <nav className="playbar" aria-label="Instrument">
             <a href="#">Leave</a>
+            <p className="mood" data-mood={mood} role="status"><strong>{title}</strong> <span>{line}</span></p>
             {songButton('')}
             <button type="button" onClick={() => setDrawer((open) => !open)} aria-expanded={drawer}>Controls</button>
           </nav>
@@ -188,19 +175,32 @@ export const Home = ({ mimic, playing }: HomeProps) => {
             <div className="copy">
               <h2>The eyes follow your notes</h2>
               <p>They track your cursor until you play something, then they track the key. Louder notes widen the pupils and open the jaw.</p>
-              <p>Leave it alone and it gets bored and looks around the room.</p>
             </div>
           </section>
 
           <section className="scene" data-view="panel">
             <div className="copy">
               <h2>Nothing on the panel is painted on</h2>
-              <p>Four faders shape the note and four more carve the EQ. The bone wheels open up an echo and a cave. Drag any of them and listen.</p>
-              <p>The three sores by the last key are presets: a growl, a crypt organ and a lullaby.</p>
+              <p>It reads left to right, the way the sound travels: voice, shape, tone, effects. Drag any of it and listen.</p>
+              <p>Three bone buttons hold ready-made sounds: a growl, a crypt organ and a lullaby. You can also <a href="#flat">play the panel flat</a>.</p>
             </div>
           </section>
 
-          <section className="scene scene--right" data-view="dice">
+          <section className="scene scene--right" data-view="moods">
+            <div className="copy">
+              <h2>It has moods</h2>
+              <p>They come from how you treat it. A steady hand makes it happy and the sound brightens. Hammer the keys, or pull its tongue, and it growls over whatever you play.</p>
+              <p>Walk away and it turns back into furniture. See for yourself:</p>
+              <div className="moods" role="group" aria-label="Put it in a mood">
+                {TRY_MOODS.map((name) => (
+                  <button key={name} type="button" aria-pressed={mood === name} onClick={() => mimic.mood.force(name)}>{FEELINGS[name].title}</button>
+                ))}
+              </div>
+              <p className="aside">Want a quieter housemate? Turn the Temper knob down and your sound stays as you set it.</p>
+            </div>
+          </section>
+
+          <section className="scene" data-view="dice">
             <div className="copy">
               <h2>Roll for a new voice</h2>
               <p>The d20 rewrites the sound. A 1 hardly moves it. A 20 takes it somewhere you’ll struggle to get back from.</p>
@@ -222,7 +222,7 @@ export const Home = ({ mimic, playing }: HomeProps) => {
               <div className="actions">
                 <a className="button" href="#play">Play it</a>
                 <button type="button" className="link" onClick={saveModel} disabled={!alive || saving}>
-                  {saving ? 'Packing the model…' : 'Download the 3D model (.glb, 30 MB)'}
+                  {saving ? 'Packing the model…' : 'Download the 3D model (.glb, 32 MB)'}
                 </button>
               </div>
             </div>

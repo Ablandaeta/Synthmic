@@ -56,6 +56,22 @@ describe('<App />', () => {
     expect(screen.queryByTestId('stage')).not.toBeInTheDocument();
   });
 
+  it('#flat debería mostrar el panel en plano, sin la escena 3D', async () => {
+    render(<App />);
+    await go('#flat');
+    expect(await screen.findByRole('heading', { name: 'The panel, flat' })).toBeInTheDocument();
+    expect(screen.queryByTestId('stage')).not.toBeInTheDocument();
+  });
+
+  it('los botones de la portada deberían cambiarle el humor, y tocar lo anuncia', async () => {
+    render(<App />);
+    const angry = screen.getByRole('button', { name: 'Angry' });
+    fireEvent.click(angry);
+    expect(angry).toHaveAttribute('aria-pressed', 'true');
+    await go('#play');
+    expect(screen.getByText('Angry')).toBeInTheDocument();
+  });
+
   it('debería tocar con el teclado de la computadora: A es do central', () => {
     render(<App />);
     fireEvent.keyDown(window, { key: 'a' });
