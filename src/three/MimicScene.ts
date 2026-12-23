@@ -6,6 +6,8 @@ import { PRESETS } from '@/synth/presets';
 import { noteName } from '@/data/note';
 import { createEnvironment, createLights } from './lighting';
 import { buildMimic, type MimicModel } from './buildMimic';
+import { BLINK, Spring, blinkAt, gestureOf, type Gesture } from './gestures';
+import { PANEL } from './layout';
 import { clamp, lerp, makeRng, smoothstep } from './noise';
 import type { Control, PresetButton } from './parts/controls';
 import type { KeyRig } from './parts/keyboard';
@@ -13,7 +15,7 @@ import { flicker } from './parts/clutter';
 import { faceUp } from './parts/props';
 import { plainMeshes } from './plainMeshes';
 import { VIEWS, type View, type ViewName } from './views';
-import { awakeAt } from './warp';
+import { awakeAt, bake, warpPoint } from './warp';
 
 /** Lo que la interfaz muestra junto al cursor. */
 export interface Hint { title: string; value: string; note: string; x: number; y: number }
@@ -35,6 +37,12 @@ type Hit =
 const damp = (from: number, to: number, speed: number, dt: number) => lerp(from, to, 1 - Math.exp(-speed * dt));
 
 const RATIO_MAX = 2;
+
+/** El plano del panel y el de las mejillas antes de doblarse. */
+const FACE = new THREE.Plane().setFromNormalAndCoplanarPoint(
+  new THREE.Vector3(0, Math.sin(PANEL.tilt), Math.cos(PANEL.tilt)), new THREE.Vector3(0, PANEL.y, PANEL.z),
+);
+const CHEEK = new THREE.Plane(new THREE.Vector3(0, 1, 0), -2.15);
 
 export class MimicScene {
   private renderer: THREE.WebGLRenderer;
@@ -63,24 +71,38 @@ export class MimicScene {
   private pointerSeen = false;
   private moved = false;
   private targets: THREE.Object3D[];
+  private panelTargets: THREE.Object3D[];
   private held = new Map<number, number>(); // puntero → nota
   private drag: { id: number; control: Control; x: number; y: number; from: number } | null = null;
   private turning: { id: number; x: number; y: number } | null = null;
 
   // Criatura
   private position = new Map<ParamId, number>();
-  private body = { ...FEELINGS.calm.body, wake: 0 };
+  private body = { ...FEELINGS.calm.body, wake: 0, pose: 0 };
+  // Todo lo que se mueve en el cuerpo va por muelles: llega, se pasa un poco y se asienta.
+  private springs = {
+    pose: new Spring(0, 120, 0.62), stretch: new Spring(0, 150, 0.66), gape: new Spring(0, 260, 0.45), grin: new Spring(0, 60, 0.4),
+    lean: new Spring(0, 34, 0.35), twist: new Spring(0, 30, 0.3), nod: new Spring(0, 60, 0.4), sag: new Spring(0, 40, 0.35),
+  };
   private breath = 0;
   private yawn = 0;
-  private lastMood: MoodName = 'calm';
+  private mood: MoodName = 'calm';
+  private moodTime = 0;
+  /** Hacia qué lado ladeó la tapa con la última nota: alterna, como quien sigue el ritmo. */
+  private beat = 1;
+  private bob = 0;
   private iris = new THREE.Color('#ffffff');
   private irisGoal = new THREE.Color();
   private energy = 0;
   private bite = 0;
   private lids = 0;
+  private under = 1;
+  private slant = 0;
   private awake = 0;
   private nextBlink = 2.4;
-  private blink = 0;
+  /** Segundos desde que empezó el parpadeo de cada ojo. Negativo: todavía no le toca. */
+  private blinks: [number, number] = [9, 9];
+  private winking = 0;
   private gaze = new THREE.Vector2();
   private glance = new THREE.Vector2();
   private nextGlance = 1;
@@ -123,11 +145,9 @@ export class MimicScene {
       this.position.set(c.id, t);
       c.set(t);
     }
-    this.targets = [
-      ...model.controls.map((c) => c.object), model.keyboard, model.tongue.object,
-      ...model.presets.map((p) => p.object), model.d20.object,
-    ];
-    model.eyes.forEach((e) => e.open(0));
+    this.targets = [model.keyboard, model.tongue.object, model.d20.object];
+    this.panelTargets = [...model.controls.map((c) => c.object), ...model.presets.map((p) => p.object)];
+    model.eyes.forEach((e) => e.lids(0, 0, 0));
 
     this.listen();
     this.resize();
@@ -159,11 +179,22 @@ export class MimicScene {
     };
   }
 
+  /** Guiña el ojo pequeño. */
+  wink() {
+    this.blinks[1] = 0;
+    this.winking = 1;
+  }
+
   /** El modelo sin piezas invisibles ni estado, listo para exportar. */
   snapshot() {
-    // Aunque esté dormido, se exporta despierto. El siguiente fotograma lo devuelve a su sitio.
-    this.model.eyes.forEach((e) => { e.emerge(1); e.open(0.94); });
+    // Aunque esté dormido, se exporta despierto y quieto. El siguiente fotograma lo devuelve a su sitio.
+    const { warp, eyes } = this.model;
+    eyes.forEach((e, i) => { e.emerge(1); e.lids(0.96, 1, 0); warp.uEyes.value[i].w = 0; });
     this.model.tongue.update(0, 1, 0);
+    for (const u of [warp.uStretch, warp.uBreath, warp.uBelly]) u.value = 0;
+    warp.uPose.value = 1;
+    warp.uHead.value.set(0, 0, 0, 0);
+    warp.uMouth.value.set(0, 0, 0);
     this.model.synth.updateMatrixWorld(true);
     const root = new THREE.Group();
     root.name = 'Synthmic';
@@ -173,7 +204,9 @@ export class MimicScene {
       if (!material.colorWrite) return;
       for (const piece of plainMeshes(o.geometry, material)) {
         piece.name = o.name || o.parent?.name || 'part';
-        piece.applyMatrix4(o.matrixWorld);
+        piece.geometry = piece.geometry.clone().applyMatrix4(o.matrixWorld);
+        // La deformación vive en la tarjeta gráfica: el archivo la necesita ya hecha.
+        if (!o.userData.key) bake(piece.geometry, warp);
         root.add(piece);
       }
     });
@@ -223,8 +256,13 @@ export class MimicScene {
   private pick(clientX: number, clientY: number): Hit | null {
     const r = this.canvas.getBoundingClientRect();
     const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, 1 - ((clientY - r.top) / r.height) * 2);
-    this.raycaster.setFromCamera(ndc, this.camera);
-    for (const { object } of this.raycaster.intersectObjects(this.targets, true)) {
+    const { raycaster } = this;
+    raycaster.setFromCamera(ndc, this.camera);
+    const found = raycaster.intersectObjects(this.targets, true);
+    raycaster.ray.origin.sub(this.bentBy(raycaster.ray));
+    found.push(...raycaster.intersectObjects(this.panelTargets, true));
+    found.sort((a, b) => a.distance - b.distance);
+    for (const { object } of found) {
       const d = object.userData;
       if (d.key) return { kind: 'key', key: d.key as KeyRig };
       if (d.control) return { kind: 'control', control: d.control as Control };
@@ -233,6 +271,22 @@ export class MimicScene {
       if (d.tongue && object.visible) return { kind: 'tongue' };
     }
     return null;
+  }
+
+  /**
+   * Cuánto se ha desplazado el trozo de panel que se ve bajo un rayo. La tarjeta gráfica dobla
+   * el panel, pero aquí sigue plano: en vez de doblarlo, se corre el rayo lo mismo al revés.
+   */
+  private bentBy(ray: THREE.Ray) {
+    const shift = new THREE.Vector3(), at = new THREE.Vector3(), bent = new THREE.Vector3();
+    const probe = ray.clone();
+    const plane = ray.intersectPlane(FACE, at) && at.y > PANEL.y - 0.4 ? FACE : CHEEK;
+    for (let i = 0; i < 5; i++) {
+      probe.origin.copy(ray.origin).sub(shift);
+      if (!probe.intersectPlane(plane, at)) break;
+      shift.subVectors(warpPoint(this.model.warp, at, bent), at);
+    }
+    return shift;
   }
 
   private hint(hit: Hit | null, x: number, y: number) {
@@ -316,6 +370,7 @@ export class MimicScene {
       }
       case 'preset':
         hit.preset.press = 1;
+        this.wink();
         this.events.onPreset(hit.preset.index);
         break;
       case 'die':
@@ -415,27 +470,30 @@ export class MimicScene {
   private feel(time: number, dt: number) {
     const { body } = this.instrument.mood.feeling;
     const now = this.body;
-    // Se despierta de un salto y se duerme poco a poco.
-    const wake = time > 0.9 ? body.wake : 0;
-    now.wake = this.calm.matches ? body.wake : damp(now.wake, wake, wake > now.wake ? 2.6 : 0.9, dt);
-    for (const key of ['lids', 'pupil', 'breathRate', 'breathDepth', 'muscle', 'shake', 'gape', 'lash'] as const) {
-      now[key] = damp(now[key], body[key], 3, dt);
-    }
+    // Se despierta de un salto y se duerme poco a poco, hasta quedar recto como un mueble.
+    const up = time > 0.9;
+    const wake = up ? body.wake : 0, pose = up ? body.pose : 0;
+    now.wake = this.calm.matches ? body.wake : damp(now.wake, wake, wake > now.wake ? 7 : 1.1, dt);
+    now.pose = this.calm.matches ? body.pose : damp(now.pose, pose, pose > now.pose ? 30 : 1.5, dt);
+    for (const key of ['pupil', 'breathRate', 'breathDepth', 'shake', 'gape', 'lash'] as const) now[key] = damp(now[key], body[key], 3, dt);
     this.iris.lerp(this.irisGoal.set(body.iris), 1 - Math.exp(-3 * dt));
     this.breath += dt * now.breathRate;
     return now;
   }
 
-  /** Solo cuando cambia de humor: un sobresalto, un bostezo o un tarareo. */
-  private react(name: MoodName) {
-    if (name === this.lastMood) return;
-    if (this.lastMood === 'asleep' || name === 'angry') {
+  /** Solo cuando cambia de humor: un sobresalto, un bostezo, un guiño o un tarareo. */
+  private react(name: MoodName, dt: number) {
+    this.moodTime += dt;
+    if (name === this.mood) return;
+    if (this.mood === 'asleep' || name === 'angry') {
       this.bite = 1;
-      for (const x of [-4, 0, 4]) this.model.warp.ripple(x, name === 'angry' ? 1.6 : 1.2);
+      if (!this.calm.matches) this.springs.stretch.speed += name === 'angry' ? 0.9 : 0.7;
     }
-    if (name === 'sleepy' || name === 'bored') this.yawn = 1;
+    if (name === 'sleepy') this.yawn = 1;
+    if (name === 'happy') this.wink();
     if (name === 'bored' && this.playing) this.instrument.hum();
-    this.lastMood = name;
+    this.mood = name;
+    this.moodTime = 0;
   }
 
   private moveCreature(time: number, dt: number) {
@@ -443,8 +501,9 @@ export class MimicScene {
     const { patch, performer, mood } = instrument;
     const calm = this.calm.matches;
     instrument.tick(dt);
-    this.react(mood.name);
+    this.react(mood.name, dt);
     const body = this.feel(time, dt);
+    const gesture = gestureOf(this.mood, calm ? 0 : this.moodTime);
 
     // El sonido manda: `energy` sube de golpe y baja despacio.
     const level = clamp(instrument.engine.level * 4.2);
@@ -464,27 +523,42 @@ export class MimicScene {
       const down = performer.isDown(key.midi);
       if (down && !key.pressed) {
         this.bite = Math.max(this.bite, 0.35);
-        // Cada nota nace en su tecla y recorre el cuerpo como una ola.
-        if (!calm) model.warp.ripple(key.object.position.x, 1);
+        // Cada nota lo aplasta un poco, todo a la vez, y ladea la tapa hacia el otro lado.
+        this.beat = -this.beat;
+        this.bob = 1;
+        if (!calm) this.springs.stretch.speed -= 0.34;
       }
       key.pressed = down;
       key.object.rotation.x = damp(key.object.rotation.x, down ? 0.05 : 0, down ? 45 : 22, dt);
     }
 
-    // Un solo cuerpo: respira, abre los labios y mueve los músculos bajo la madera.
-    const u = model.warp.uniforms;
+    // Un solo cuerpo: la silueta se curva, la tapa se mueve como una cabeza y la boca se abre.
+    const { warp } = model, { springs } = this;
     const yawn = Math.sin(this.yawn * Math.PI);
-    model.warp.advance(dt);
-    u.uTime.value = calm ? 0 : time;
-    u.uWake.value = body.wake;
-    u.uBreath.value = calm ? 0 : Math.sin(this.breath) * body.breathDepth;
-    u.uGape.value = damp(u.uGape.value, clamp(energy * 0.7 + this.bite * 0.3 + body.gape + yawn * 0.9), 12, dt);
-    u.uMuscle.value = calm ? 0 : body.muscle + energy * 0.5;
-    u.uShake.value = calm ? 0 : Math.max(this.bite * this.bite * 0.35, body.shake * (0.45 + 0.55 * energy));
+    this.bob = damp(this.bob, 0, 4, dt);
+    // Mientras giras una perilla se queda quieto: no es momento de bailar.
+    const loose = (this.drag ? 0.2 : 1) * body.wake;
+    warp.uTime.value = calm ? 0 : time;
+    warp.uWake.value = body.wake;
+    warp.uBreath.value = calm ? 0 : Math.sin(this.breath) * body.breathDepth;
+    warp.uPose.value = calm ? body.pose : springs.pose.step(body.pose, dt);
+    warp.uStretch.value = clamp(springs.stretch.step(gesture.stretch * loose + yawn * 0.02, dt), -0.09, 0.11);
+    warp.uShake.value = calm ? 0 : Math.max(this.bite * this.bite * 0.35, body.shake * (0.45 + 0.55 * energy));
+    warp.uHead.value.set(
+      springs.lean.step((gesture.lean + this.beat * this.bob * 0.028) * loose, dt),
+      springs.twist.step(gesture.twist * loose, dt),
+      springs.nod.step((gesture.nod - yawn * 0.05) * loose, dt),
+      springs.sag.step(gesture.sag * loose, dt),
+    );
+    warp.uMouth.value.set(
+      springs.gape.step(clamp(energy * 0.7 + this.bite * 0.3 + body.gape + gesture.gape + yawn * 0.9), dt),
+      0,
+      springs.grin.step(mood.feeling.body.grin * body.wake, dt),
+    );
 
     const out = patch.get('tongue') && body.wake > 0.6;
     this.reach = damp(this.reach, out ? 1 : 0, out ? 2.2 : 4.5, dt);
-    model.tongue.update(calm ? 0 : time, smoothstep(0, 1, this.reach), clamp(energy + (calm ? 0 : body.lash) + yawn * 0.3));
+    model.tongue.update(calm ? 0 : time, smoothstep(0, 1, this.reach), clamp(energy + (calm ? 0 : body.lash) + yawn * 0.3), gesture.tap);
 
     for (const b of model.presets) {
       // El sonido cargado se queda hundido, como la tecla de una radio vieja.
@@ -492,41 +566,36 @@ export class MimicScene {
       b.cap.position.z = -0.075 * b.press;
     }
 
-    this.moveClaws(time, energy, mood.name, calm);
     const light = model.flames.map((f) => (calm ? 1 : flicker(f, time)));
     this.candles.forEach((c, i) => { c.intensity = 26 * light[i * 2] + energy * 8; });
-    this.moveEyes(time, dt, energy, yawn, calm);
+    this.moveEyes(time, dt, energy, yawn, gesture);
   }
 
-  private moveClaws(time: number, energy: number, mood: MoodName, calm: boolean) {
-    this.model.toes.forEach(({ object, index }, i) => {
-      let lift = 0;
-      if (!calm && mood === 'bored') {
-        // Tamborilea con una sola mano, dedo a dedo, y descansa.
-        const beat = (time * 1.15) % 2.6 - (index % 3) * 0.13;
-        if (index < 3 && beat < 1.5) lift = Math.max(0, Math.sin((beat % 0.5) * Math.PI * 4)) * 0.42;
-      } else if (!calm && mood === 'happy') lift = Math.max(0, Math.sin(time * 5 + i * 0.9)) * 0.1 + energy * 0.12;
-      else if (mood === 'angry') lift = 0.14 + (calm ? 0 : Math.sin(time * 9 + i) * 0.05);
-      else lift = energy * 0.16;
-      object.rotation.x = damp(object.rotation.x, -lift, 22, 1 / 60);
-    });
-  }
-
-  private moveEyes(time: number, dt: number, energy: number, yawn: number, calm: boolean) {
-    const { model, instrument, body } = this;
-    this.awake = damp(this.awake, time > 1.5 ? 1 : 0, 3.2, dt);
-
+  /** Cuándo parpadea: a veces dos veces seguidas, los ojos nunca a la vez del todo, y contento guiña. */
+  private planBlink(dt: number) {
     this.nextBlink -= dt;
-    if (this.nextBlink < 0) { this.blink = 1; this.nextBlink = 2.2 + this.rng() * 4.5; }
-    // Con sueño los parpadeos pesan.
-    this.blink = Math.max(0, this.blink - dt * (instrument.mood.name === 'sleepy' ? 1.6 : 5.5));
-    const shut = Math.max(Math.sin(this.blink * Math.PI), yawn * 0.85);
+    this.winking = Math.max(0, this.winking - dt / 0.75);
+    // Con sueño los parpadeos pesan: pasan a la mitad de velocidad.
+    const pace = this.mood === 'sleepy' ? 0.5 : this.winking ? 0.62 : 1;
+    this.blinks[0] += dt * (this.winking ? 1 : pace);
+    this.blinks[1] += dt * pace;
+    if (this.nextBlink > 0 || this.winking) return;
+    const whim = this.rng();
+    if (this.mood === 'happy' && whim < 0.35) this.wink();
+    else this.blinks = [0, -0.025];
+    // Dos parpadeos seguidos de vez en cuando.
+    this.nextBlink = whim > 0.82 ? BLINK + 0.08 : 1.8 + this.rng() * 4.2;
+  }
 
-    const bored = instrument.mood.name === 'bored';
+  private moveEyes(time: number, dt: number, energy: number, yawn: number, gesture: Gesture) {
+    const { model, instrument, body } = this;
+    const calm = this.calm.matches;
+    this.awake = damp(this.awake, time > 1.2 ? 1 : 0, 6, dt);
+    this.planBlink(dt);
+
     this.nextGlance -= dt;
     if (this.nextGlance < 0) {
-      const far = bored ? 2.3 : 1;
-      this.glance.set((this.rng() - 0.5) * 0.5 * far, (this.rng() - 0.35) * 0.26 * far);
+      this.glance.set((this.rng() - 0.5) * 0.5, (this.rng() - 0.35) * 0.26);
       this.nextGlance = 0.8 + this.rng() * 2.6;
     }
 
@@ -536,21 +605,34 @@ export class MimicScene {
     if (performer.busy && performer.lastMidi !== null) {
       yaw = ((performer.lastMidi - 62.5) / 21.5) * 0.62;
       pitch = -0.4;
-    } else if (this.pointerSeen && !bored) {
+    } else if (gesture.look) {
+      [yaw, pitch] = gesture.look;
+    } else if (this.pointerSeen) {
       yaw = this.pointer.x * 0.62 + this.glance.x * 0.12;
       pitch = this.pointer.y * 0.36 + this.glance.y * 0.12;
     }
-    this.gaze.set(damp(this.gaze.x, yaw, 11, dt), damp(this.gaze.y, pitch, 11, dt));
+    // La mirada salta de un sitio a otro; con sueño o aburrido, se arrastra.
+    const dart = gesture.look ? 7 : 16;
+    this.gaze.set(damp(this.gaze.x, yaw, dart, dt), damp(this.gaze.y, pitch, dart, dt));
 
-    this.lids = damp(this.lids, body.lids + energy * 0.35 + this.bite * 0.12, 9, dt);
+    const want = instrument.mood.feeling.body;
+    this.lids = damp(this.lids, want.lids * gesture.lids + energy * 0.3 + this.bite * 0.14, 14, dt);
+    this.under = damp(this.under, want.under, 7, dt);
+    this.slant = damp(this.slant, want.slant, 7, dt);
     model.eyes.forEach((e, i) => {
       // El ojo pequeño va un pelín por libre.
-      const drift = i && !calm ? Math.sin(time * 0.9) * 0.07 : 0;
-      e.ball.rotation.set(-this.gaze.y, this.gaze.x + drift, 0, 'YXZ');
-      e.open(this.awake * this.lids * (1 - shut));
+      const drift = i && !calm ? Math.sin(time * 0.9) * 0.05 : 0;
+      const shut = Math.max(blinkAt(this.blinks[i]), yawn * 0.88);
+      // El párpado de arriba sigue a la mirada: baja cuando mira abajo.
+      const upper = this.awake * (this.lids + this.gaze.y * 0.28) * (1 - shut);
+      const lower = this.awake * (this.under - Math.max(0, this.gaze.y) * 0.1) * (1 - shut * 0.9);
+      e.aim(this.gaze.x + drift, this.gaze.y);
+      e.lids(upper, lower, this.slant * (i ? 1 : -1) * (1 - shut));
       e.dilate(body.pupil + energy * 0.55 * (body.pupil > 0.05 ? 1 : 0.2) + this.bite * 0.2);
       e.emerge(awakeAt(body.wake, e.x));
       e.tint(this.iris);
+      const squeeze = shut * (this.winking && i ? 1.5 : 0.8) + Math.abs(this.slant) * 0.35;
+      model.warp.uEyes.value[i].w = damp(model.warp.uEyes.value[i].w, squeeze * body.wake, 30, dt);
     });
   }
 

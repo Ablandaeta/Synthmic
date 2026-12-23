@@ -24,6 +24,28 @@ const plankField = ({ y: cy, z: cz, half, depth, tilt }: (typeof LIP)['upper' | 
   };
 };
 
+/** Tiras de carne que unen las dos encías por las comisuras y se estiran cuando abre la boca. */
+export const createWebs = (m: Materials) => {
+  // z, y, grosor: gruesas donde se agarran, finas en el medio.
+  const path: [number, number, number][] = [
+    [0.86, 2.4, 0.21], [1.2, 2.14, 0.13], [1.75, 2.05, 0.098], [2.3, 1.99, 0.09], [2.8, 1.885, 0.1], [3.18, 1.62, 0.125], [3.36, 1.22, 0.15], [3.34, 0.86, 0.2],
+  ];
+  const webs = [KEYS.left - 0.045, KEYS.right + 0.045].map((cx, s) => {
+    const strand: SDF = (x, y, z) => {
+      let d = 9;
+      for (let i = 1; i < path.length; i++) {
+        const [az, ay, ar] = path[i - 1], [bz, by, br] = path[i];
+        d = smin(d, capsule(x, y, z, cx, ay, az, cx, by, bz, ar, br), 0.05);
+      }
+      return d + (noise3(x * 6, y * 6, z * 3 + s * 7, 12) - 0.5) * 0.035;
+    };
+    const geo = meshSDF(strand, { min: [cx - 0.3, 0.6, 0.6], max: [cx + 0.3, 2.68, 3.62], cell: 0.036, uvScale: 0.5, color: skin });
+    return graft(geo, { flesh: () => 0, grain: (x, y) => [x, y], flat: (x, y, z) => [x, y - 0.6, z - 0.4] });
+  });
+  // El material del panel: al dormirse no deja rastro de madera sobre el cuero.
+  return mesh(mergeGeometries(webs), m.patch, 'web');
+};
+
 export const createMouth = (m: Materials, upper: boolean) => {
   const lip = upper ? LIP.upper : LIP.lower;
   const board = plankField(lip);

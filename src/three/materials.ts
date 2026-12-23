@@ -23,7 +23,7 @@ const meltInto = (flesh: THREE.MeshPhysicalMaterial, plain: THREE.MeshStandardMa
         // La carne trepa por los surcos antes que por las crestas.
         float wood = smoothstep(0.02, 0.1, vWood + (plank.g - 0.16) * 0.16);
         wood = max(wood, 1.0 - smoothstep(0.1, 0.75, vWake));
-        vec3 bruise = mix(vec3(0.62, 0.3, 0.26), ${trim ? 'vec3(0.84, 0.62, 0.56)' : 'vec3(1.0)'}, smoothstep(0.03, ${trim ? '0.14' : '0.3'}, vWood));
+        vec3 bruise = mix(vec3(0.62, 0.3, 0.26), ${trim ? 'vec3(0.92, 0.79, 0.74)' : 'vec3(1.0)'}, smoothstep(0.03, ${trim ? '0.14' : '0.3'}, vWood));
         plank *= mix(vec3(1.0), bruise, 0.12 + 0.88 * vWake);
 
         diffuseColor.rgb = mix(diffuseColor.rgb, plank, wood);`)

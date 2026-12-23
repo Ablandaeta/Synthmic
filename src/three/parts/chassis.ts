@@ -49,6 +49,7 @@ const side = (sign: 1 | -1, m: Materials) => {
     }
   };
   cap(-3.23, -0.01, 1);
+  cap(3.53, -0.01, -1);
   group.add(mesh(supple(boxUV(merge(iron), 0.8)), m.iron, 'corner'));
   return group;
 };
