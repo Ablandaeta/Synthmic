@@ -8,12 +8,15 @@ Un sintetizador web que además es un **Mimic** (imitador) de Dungeons & Dragons
 | --- | --- |
 | `#` | Portada: el mimic en 3D detrás del texto, ya tocable |
 | `#play` | El instrumento a pantalla completa |
+| `#flat` | El mismo panel en plano, en SVG: para tocar sin WebGL y para probar dónde va cada control |
 | `#classic` | El sintetizador 2D original |
 
 ## 🎹 Características
 
-- **Modelo 3D tocable**: 44 teclas, 8 faders, 8 perillas, 4 ruedas, palanca de octava e interruptores, todos conectados al motor
+- **Modelo 3D tocable**: 44 teclas, 8 faders, 9 perillas, 4 ruedas, palanca de octava, interruptores y botones de hueso, todos conectados al motor
 - **Una criatura, no un decorado**: los ojos siguen el cursor y las notas, la mandíbula se abre con el volumen y la lengua se esconde si la tocas
+- **Humores**: tocar con calma lo pone contento, aporrearlo lo enfada y dejarlo solo lo aburre hasta que se duerme y parece un mueble. Cada humor cambia el cuerpo y el sonido; la perilla Temper decide cuánto
+- **Un solo cuerpo**: madera, cuero, hierro y carne se deforman juntos, como una escultura de cera que respira
 - **Osciladores**: sawtooth, sine, square y triangle, hasta 16 voces
 - **Control ADSR**, **glissando** monofónico, pitch bend y vibrato
 - **Filtros y ecualizador**: 6 bandas con resonancia
@@ -80,22 +83,27 @@ src/
 │   ├── Oscillator.ts   # Generadores de ondas con envolvente ADSR
 │   ├── LFO.ts          # Oscilador de baja frecuencia
 │   ├── EQ.ts           # Ecualizador de 6 bandas
+│   ├── Temperament.ts  # Cómo tiñe el humor al sonido
 │   ├── Effects.ts      # Eco y reverb de cueva
 │   └── *.test.ts       # Tests unitarios
 ├── synth/              # El instrumento, sin React ni 3D
 │   ├── params.ts       # Tabla única de parámetros (rango, curva, texto, efecto)
 │   ├── PatchStore.ts   # Fuente única de verdad del sonido actual
 │   ├── Performer.ts    # De teclas a notas: hold y octavas
+│   ├── Mood.ts         # El carácter: de cómo tocas a cómo se siente
+│   ├── panelLayout.ts  # Dónde va cada control, en 2D y en 3D
 │   ├── presets.ts      # Presets y tirada del d20
 │   └── song.ts         # La canción de demostración
 ├── three/              # El mimic en 3D
 │   ├── parts/          # Cada pieza del modelo (dientes, ojos, lengua, panel...)
+│   ├── warp.ts         # La deformación que mueve todo el cuerpo como una sola masa
 │   ├── sdf.ts          # Carne esculpida con campos de distancia
 │   ├── textures.ts     # Madera, cuero, hueso y encía pintados en canvas
 │   ├── views.ts        # Encuadres de cámara
 │   └── MimicScene.ts   # Escena, puntero y animación
 ├── pages/
 │   ├── Home/           # Portada y modo tocar
+│   ├── Flat/           # El panel en plano (SVG)
 │   └── Classic/        # El sintetizador 2D original
 ├── context/
 │   ├── SynthContext.tsx # Contexto React para el motor de audio
@@ -121,7 +129,9 @@ src/
 4. Arrastra cualquier perilla, fader o rueda arriba y abajo (`Shift` para ajustar fino, o la rueda del ratón)
 5. Arrastra la mesa para girar la cámara, y haz clic en el d20 para un sonido nuevo
 
-El código para añadir un control está en un solo lugar: una entrada en `src/synth/params.ts` y una pieza en `src/three/parts/`.
+Para añadir un control hacen falta dos entradas: qué hace, en `src/synth/params.ts`, y dónde va, en `src/synth/panelLayout.ts`. Las vistas 2D y 3D leen las dos tablas, así que mover un control se hace en un solo sitio.
+
+Ideas para seguir: [docs/PITCH.md](./docs/PITCH.md) y, sobre el sonido, [docs/SOUND.md](./docs/SOUND.md).
 
 ## 🎵 Características de Audio
 
