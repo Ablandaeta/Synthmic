@@ -1,71 +1,21 @@
-import "./App.css";
-import { useState } from "react";
-import { useSynth } from "@/hooks";
-import { SynthChassis } from "@/components/layout/SynthChassis";
-import { Keyboard } from "@/components/modules/Keyboard";
+import { lazy, Suspense, useState, useSyncExternalStore } from 'react';
+import { useSynth } from '@/hooks';
+import { Home } from '@/pages/Home/Home';
+import { Instrument } from '@/synth/Instrument';
 
-import { WaveformSelector } from "@/components/modules/WaveformSelector";
-import { EnvelopeControl } from "@/components/modules/EnvelopeControl";
-import { EqModule } from "@/components/modules/EqModule";
-import { GenericControl } from "@/components/modules/GenericControl";
-import { Rack } from "@/components/layout/Rack/Rack";
-import { Wheels } from "@/components/modules/Wheels";
+const Classic = lazy(() => import('@/pages/Classic/Classic'));
 
-function App() {
-  // LÓGICA (Estado y Audio)
+const onHashChange = (listen: () => void) => {
+  window.addEventListener('hashchange', listen);
+  return () => window.removeEventListener('hashchange', listen);
+};
+
+/** Tres pantallas: portada (#), tocar (#play) y el sinte 2D original (#classic). */
+export default function App() {
   const synth = useSynth();
-  const [masterVolume, setMasterVolume] = useState(synth.volume);
+  const [mimic] = useState(() => new Instrument(synth));
+  const route = useSyncExternalStore(onHashChange, () => window.location.hash.slice(1));
 
-  const handleWakeUp = () => {
-    synth.initialize();
-  };
-
-  const handleVolumeChange = (newVol: number) => {
-    setMasterVolume(newVol);
-    synth.setVolume(newVol);
-  };
-
-
-  // RENDERIZADO (Composición)
-  return (
-    <SynthChassis
-      onWakeUp={handleWakeUp}
-      // SLOT 1: HEADER
-      header={
-        <>
-          <div className="brand-section">
-            <h1>SYNTHMIC</h1>
-            <small>The Monster Synth</small>
-          </div>
-        </>
-      }
-      // SLOT 2: RACK DE MÓDULOS
-      rack={
-        <Rack>
-          <WaveformSelector />
-          <EnvelopeControl />
-          <EqModule />
-          <GenericControl
-            label="VOLUME"
-            moduleLabel="VOLUME"
-            min={0}
-            max={1}
-            value={masterVolume}
-            onChange={handleVolumeChange}
-            formatTooltip={(v) => Math.round(v * 100) + "%"}
-            knobSize={42}
-          />
-        </Rack>
-      }
-      // SLOT 3: TECLADO
-      keyboard={
-        <>
-          <Wheels />
-          <Keyboard />
-        </>
-      }
-    />
-  );
+  if (route === 'classic') return <Suspense fallback={null}><Classic /></Suspense>;
+  return <Home mimic={mimic} playing={route === 'play'} />;
 }
-
-export default App;

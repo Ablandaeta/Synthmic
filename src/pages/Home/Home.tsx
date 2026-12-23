@@ -1,0 +1,235 @@
+import './Home.css';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import sketch from '@/assets/sketch.jpg';
+import { Logo } from '@/components/atoms/Logo';
+import { ControlsDrawer } from '@/components/modules/ControlsDrawer';
+import { MimicStage } from '@/components/modules/MimicStage';
+import { COMPUTER_KEY_MAP } from '@/data/note';
+import { useKeyboard } from '@/hooks';
+import type { Instrument } from '@/synth/Instrument';
+import type { MimicScene } from '@/three/MimicScene';
+import type { ViewName } from '@/three/views';
+
+interface HomeProps {
+  mimic: Instrument;
+  playing: boolean;
+}
+
+const MIDDLE_C = 60;
+const REPO = 'https://github.com/Ablandaeta/Synthmic';
+
+// El teclado de la PC tal y como toca el mimic: negras arriba, blancas abajo.
+const BLACK_ROW = ['W', 'E', '', 'T', 'Y', 'U', '', 'O', 'P'];
+const WHITE_ROW = ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', ';'];
+
+const verdict = (roll: number) => {
+  if (roll === 1) return 'A 1. It yawned.';
+  if (roll === 20) return 'Natural 20. Good luck with that.';
+  if (roll < 8) return `A ${roll}. Barely stirred.`;
+  if (roll < 15) return `A ${roll}. Something shifted.`;
+  return `A ${roll}. That’s not a normal noise.`;
+};
+
+export const Home = ({ mimic, playing }: HomeProps) => {
+  const scene = useRef<MimicScene | null>(null);
+  const [alive, setAlive] = useState(false);
+  const [drawer, setDrawer] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [rolled, setRolled] = useState<number | null>(null);
+  const [saving, setSaving] = useState(false);
+  const view = useRef<ViewName>('hero');
+  const scroll = useRef(0);
+  const singing = useSyncExternalStore(mimic.subscribeSinging, () => mimic.isSinging);
+
+  const onReady = useCallback((next: MimicScene | null) => {
+    scene.current = next;
+    setAlive(next !== null);
+    next?.show(view.current);
+  }, []);
+
+  const onPreset = useCallback((index: number) => {
+    const { name, line } = mimic.loadPreset(index);
+    setNotice(`${name}. ${line}.`);
+  }, [mimic]);
+
+  const onRoll = useCallback(() => {
+    const value = mimic.roll();
+    setRolled(value);
+    // En su sección el resultado ya sale junto al botón.
+    if (view.current !== 'dice') setNotice(verdict(value));
+    return value;
+  }, [mimic]);
+
+  const rollFromPage = () => {
+    void mimic.engine.initialize();
+    const value = onRoll();
+    scene.current?.throwDie(value);
+  };
+
+  const toggleSong = () => { if (mimic.isSinging) mimic.hush(); else void mimic.sing(); };
+
+  // ── Teclado de la computadora ──
+  const onKeyDown = useCallback((key: string) => {
+    const { patch, performer } = mimic;
+    if (key === 'z') patch.set('octave', patch.get('octave') - 1);
+    else if (key === 'x') patch.set('octave', patch.get('octave') + 1);
+    else if (key === 'escape' && window.location.hash === '#play') window.location.hash = '';
+    else if (COMPUTER_KEY_MAP[key] !== undefined) performer.noteOn(MIDDLE_C + COMPUTER_KEY_MAP[key]);
+  }, [mimic]);
+  const onKeyUp = useCallback((key: string) => {
+    if (COMPUTER_KEY_MAP[key] !== undefined) mimic.performer.noteOff(MIDDLE_C + COMPUTER_KEY_MAP[key]);
+  }, [mimic]);
+  useKeyboard(onKeyDown, onKeyUp);
+
+  useEffect(() => {
+    // El sinte 2D pudo cambiar el motor mientras tanto.
+    mimic.patch.applyAll();
+    const hush = () => mimic.hush();
+    window.addEventListener('blur', hush);
+    return () => { window.removeEventListener('blur', hush); hush(); };
+  }, [mimic]);
+
+  // ── Cámara: sigue a la sección visible, o se planta delante al tocar ──
+  useEffect(() => {
+    const go = (name: ViewName) => { view.current = name; scene.current?.show(name); };
+    if (playing) {
+      go('play');
+      document.documentElement.classList.add('is-playing');
+      return () => {
+        document.documentElement.classList.remove('is-playing');
+        window.scrollTo(0, scroll.current);
+        setDrawer(false);
+      };
+    }
+    const onScroll = () => { scroll.current = window.scrollY; };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    const seen = new IntersectionObserver(
+      (entries) => { for (const e of entries) if (e.isIntersecting) go((e.target as HTMLElement).dataset.view as ViewName); },
+      { rootMargin: '-50% 0px -50% 0px' },
+    );
+    document.querySelectorAll<HTMLElement>('[data-view]').forEach((el) => seen.observe(el));
+    return () => { window.removeEventListener('scroll', onScroll); seen.disconnect(); };
+  }, [playing]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(''), 3200);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  const saveModel = async () => {
+    if (!scene.current) return;
+    setSaving(true);
+    try {
+      const { downloadModel } = await import('@/three/exportModel');
+      await downloadModel(scene.current);
+    } catch (error) {
+      console.error('No se pudo exportar el modelo', error);
+      setNotice('The model wouldn’t export. Try again.');
+    }
+    setSaving(false);
+  };
+
+  const songButton = (className: string) => (
+    <button type="button" className={className} onClick={toggleSong} aria-pressed={singing}>
+      {singing ? 'Make it stop' : 'Let it sing'}
+    </button>
+  );
+
+  return (
+    <div className="home" data-playing={playing || undefined} data-alive={alive || undefined}>
+      <MimicStage mimic={mimic} onReady={onReady} onPreset={onPreset} onRoll={onRoll} />
+      <p className="notice" role="status" data-show={notice !== '' || undefined}>{notice}</p>
+
+      {playing ? (
+        <>
+          <nav className="playbar" aria-label="Instrument">
+            <a href="#">Leave</a>
+            {songButton('')}
+            <button type="button" onClick={() => setDrawer((open) => !open)} aria-expanded={drawer}>Controls</button>
+          </nav>
+          <p className="playhelp">
+            <span><kbd>A</kbd> to <kbd>;</kbd> play</span>
+            <span><kbd>Z</kbd> <kbd>X</kbd> octave</span>
+            <span>Drag a knob up or down</span>
+            <span>Drag the table to look around</span>
+            <span className="playhelp__tall">Turn it sideways for bigger keys</span>
+          </p>
+          {drawer && <ControlsDrawer patch={mimic.patch} onClose={() => setDrawer(false)} />}
+        </>
+      ) : (
+        <main className="pitch">
+          <section className="scene scene--hero" data-view="hero">
+            <div className="copy">
+              <h1>Careful, that’s not a keyboard.</h1>
+              <div className="lede">
+                <p>Synthmic is a synthesizer with fangs, two eyes and a tongue. It runs in your browser and every part of it plays. Go ahead, press a key.</p>
+                <div className="actions">
+                  <a className="button" href="#play">Play it</a>
+                  {songButton('link')}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section className="scene" data-view="mouth">
+            <div className="copy">
+              <h2>Put your hands in its mouth</h2>
+              <p>Forty-four bone keys sit between the jaws. Click one, drag across them for a run, or play from the keyboard you’re already using.</p>
+              <div className="keymap" role="img" aria-label="Computer keys A to semicolon play the white notes; W, E, T, Y, U, O and P play the black ones.">
+                <div className="keymap__black">{BLACK_ROW.map((k, i) => <kbd key={i} data-gap={!k || undefined}>{k}</kbd>)}</div>
+                <div className="keymap__white">{WHITE_ROW.map((k) => <kbd key={k}>{k}</kbd>)}</div>
+              </div>
+              <p className="aside"><kbd>Z</kbd> and <kbd>X</kbd> move it down or up an octave.</p>
+            </div>
+          </section>
+
+          <section className="scene scene--right" data-view="eyes">
+            <div className="copy">
+              <h2>The eyes follow your notes</h2>
+              <p>They track your cursor until you play something, then they track the key. Louder notes widen the pupils and open the jaw.</p>
+              <p>Leave it alone and it gets bored and looks around the room.</p>
+            </div>
+          </section>
+
+          <section className="scene" data-view="panel">
+            <div className="copy">
+              <h2>Nothing on the panel is painted on</h2>
+              <p>Four faders shape the note and four more carve the EQ. The bone wheels open up an echo and a cave. Drag any of them and listen.</p>
+              <p>The three sores by the last key are presets: a growl, a crypt organ and a lullaby.</p>
+            </div>
+          </section>
+
+          <section className="scene scene--right" data-view="dice">
+            <div className="copy">
+              <h2>Roll for a new voice</h2>
+              <p>The d20 rewrites the sound. A 1 hardly moves it. A 20 takes it somewhere you’ll struggle to get back from.</p>
+              <div className="actions">
+                <button type="button" className="button" onClick={rollFromPage}>Roll the d20</button>
+                <span className="rolled" role="status">{rolled !== null && verdict(rolled)}</span>
+              </div>
+            </div>
+          </section>
+
+          <section className="paper">
+            <figure>
+              <img src={sketch} width={1500} height={817} loading="lazy" alt="The original illustration: a wooden synthesizer seen from the front, with fangs above and below the keys, two reptile eyes and a long purple tongue." />
+            </figure>
+            <div className="paper__text">
+              <h2>First it was a drawing</h2>
+              <p>Synthmic began as one developer’s way to learn how sound works in a browser: oscillators, envelopes, filters, and a lot of tests. The drawing came with it. This is that drawing, finally able to bite.</p>
+              <p>The first version, flat and just as playable, is <a href="#classic">still here</a>. The code is <a href={REPO}>on GitHub</a>.</p>
+              <div className="actions">
+                <a className="button" href="#play">Play it</a>
+                <button type="button" className="link" onClick={saveModel} disabled={!alive || saving}>
+                  {saving ? 'Packing the model…' : 'Download the 3D model (.glb, 30 MB)'}
+                </button>
+              </div>
+            </div>
+            <Logo className="paper__logo" />
+          </section>
+        </main>
+      )}
+    </div>
+  );
+};
