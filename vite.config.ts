@@ -5,6 +5,8 @@ import path from 'path'
 
 // https://vite.dev/config/
 export default defineConfig({
+  // Rutas relativas: el sitio vive en una subcarpeta (ablandaeta.github.io/Synthmic/).
+  base: './',
   plugins: [react()],
   resolve: {
     alias: {

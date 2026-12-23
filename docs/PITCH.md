@@ -44,11 +44,11 @@ The 3D model already exports as `.glb`. A cleaned-up, watertight STL would let p
 
 ## Before any of that
 
-- **Automatic checks on every push.** The tests passed while the build was broken, and nothing said so.
-- **Put it online.** GitHub Pages or similar. A link beats a repository.
+- **Automatic checks on every push.** Done: lint, tests and build run on GitHub.
+- **Put it online.** Done: whatever reaches `main` is published to GitHub Pages.
 - **A license file.** The README says open source, but without a license nobody can legally reuse it.
 - **Shrink `public/`.** Two reference images weigh 14 MB and get copied into every build.
 
 ## If I had to pick three
 
-Put it online, share links, then the arpeggiator with scale lock. The first two let it spread, and the third means anyone who opens the link sounds good in ten seconds.
+Share links, the arpeggiator with scale lock, then a license. The first lets it spread, the second means anyone who opens the link sounds good in ten seconds, and the third lets people build on it.
