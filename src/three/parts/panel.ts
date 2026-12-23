@@ -5,7 +5,7 @@ import { HALF_WIDTH, PANEL } from '../layout';
 import { block, boxUV, merge, mesh, supple } from '../geometry';
 import type { Materials } from '../materials';
 import { createFader, createKnob, createLever, createMaw, createPresetButton, createToggle, createWheel, slot, type Control } from './controls';
-import { BOARD_GRAIN } from './skin';
+import { BOARD_GRAIN } from '../fields';
 
 const W = 4096;
 const SCALE = W / (HALF_WIDTH * 2);

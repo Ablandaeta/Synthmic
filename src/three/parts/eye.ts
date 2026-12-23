@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { mesh } from '../geometry';
-import { clamp, fbm2, lerp, noise2, smoothstep } from '../noise';
+import { clamp, lerp, noise2, smoothstep } from '../noise';
 import type { Materials } from '../materials';
-import type { EyeSpec } from './skin';
+import { IRIS, irisPixels } from '../painters';
+import type { EyeSpec } from '../fields';
 
-const IRIS = 0.7; // radio del iris respecto al de la bola
 /** La córnea sobresale un poco: es lo que hace que la mirada tenga volumen. */
 const cornea = (d: number) => 1 + 0.045 * Math.max(0, 1 - (d / IRIS) ** 2);
 
@@ -15,35 +15,7 @@ const paintIris = () => {
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d')!;
   const img = ctx.createImageData(size, size);
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const dx = (x / size - 0.5) * 2, dy = (y / size - 0.5) * 2;
-    const d = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
-    const t = d / IRIS;
-    const turn = (a / Math.PI + 1) / 2;
-    // Fibras finas que nacen en la pupila y se abren, con grietas oscuras entre ellas.
-    const fiber = fbm2(turn * 72, d * 3.4, 3, 9, 72, 0), strand = fbm2(turn * 26, d * 7, 3, 21, 26, 0);
-    const crypt = smoothstep(0.56, 0.72, strand) * smoothstep(0.3, 0.55, t) * (1 - smoothstep(0.82, 0.95, t));
-    let r = lerp(226, 104, clamp(t * 1.02)), g = lerp(214, 146, clamp(t * 1.02)), b = lerp(56, 26, clamp(t));
-    const k = 0.5 + fiber * 0.95 - crypt * 0.42;
-    r *= k; g *= k; b *= k;
-    // Corona dorada y dentada alrededor de la pupila.
-    const ragged = 0.42 + (noise2(turn * 34, 3, 5, 34) - 0.5) * 0.16;
-    const gold = (1 - smoothstep(ragged - 0.05, ragged + 0.07, t)) * 0.75;
-    r = lerp(r, 246 * (0.62 + fiber * 0.6), gold); g = lerp(g, 178 * (0.55 + fiber * 0.7), gold); b = lerp(b, 38, gold);
-    // Anillo oscuro donde el iris se hunde en el blanco.
-    const limbal = smoothstep(0.74, 0.98, t);
-    r = lerp(r, 20, limbal); g = lerp(g, 27, limbal); b = lerp(b, 10, limbal);
-    const white = smoothstep(0.985, 1.05, t);
-    if (white > 0) {
-      const vein = smoothstep(0.88, 1, 1 - Math.abs(noise2(a * 7 + fbm2(dx * 6, dy * 6, 3, 3) * 3, d * 5, 6) * 2 - 1));
-      const far = smoothstep(1.0, 1.42, t);
-      r = lerp(r, lerp(lerp(226, 188, far), 168, vein * 0.8), white);
-      g = lerp(g, lerp(lerp(206, 122, far), 52, vein * 0.8), white);
-      b = lerp(b, lerp(lerp(158, 92, far), 40, vein * 0.8), white);
-    }
-    const p = (y * size + x) * 4;
-    img.data[p] = r; img.data[p + 1] = g; img.data[p + 2] = b; img.data[p + 3] = 255;
-  }
+  img.data.set(irisPixels(size));
   ctx.putImageData(img, 0, 0);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

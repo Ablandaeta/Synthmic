@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { boardPainter, plankPainter, woodPainter } from './painters';
 import { boneSurface, fleshSurface, leatherSurface, paperSurface, stoneSurface, tongueSurface, woodSurface, wornSurface, type Surface } from './textures';
 
 export interface Melt { wood: THREE.Material; trim: boolean }
@@ -40,12 +41,12 @@ const meltInto = (flesh: THREE.MeshPhysicalMaterial, plain: THREE.MeshStandardMa
 };
 
 export const createMaterials = async (breathe: () => Promise<void>) => {
-  const plank = woodSurface(7, [160, 142, 116], [126, 107, 83], [60, 44, 32]);
+  const plank = woodSurface(plankPainter());
   await breathe();
   // El panel lleva rótulos: surcos más finos y suaves para que se lean.
-  const board = woodSurface(12, [166, 148, 121], [136, 117, 91], [82, 62, 45], { grooves: 17, carve: 0.5 });
+  const board = woodSurface(boardPainter());
   await breathe();
-  const oak = woodSurface(23, [98, 69, 52], [73, 50, 38], [36, 24, 19], { grooves: 9, wet: 0.7, carve: 0.75 });
+  const oak = woodSurface(woodPainter(23, [98, 69, 52], [73, 50, 38], [36, 24, 19], { grooves: 9, wet: 0.7, carve: 0.75 }));
   await breathe();
   const leather = leatherSurface(5);
   const bone = boneSurface(3, 0.3);

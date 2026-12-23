@@ -9,7 +9,8 @@ import { createMouth, createWebs } from './parts/mouth';
 import { createPanel } from './parts/panel';
 import { createProps } from './parts/props';
 import { createRoom } from './parts/room';
-import { EYES, createSkin } from './parts/skin';
+import { EYES } from './fields';
+import { createSkin } from './parts/skin';
 import { createTongue } from './parts/tongue';
 import { bendAll, createWarp } from './warp';
 
