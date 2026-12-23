@@ -104,9 +104,10 @@ export const createWheel = (id: ParamId, m: Materials, radius: number, width: nu
   return tag({ id, object, travel: 170, set: (t) => { wheel.rotation.x = (0.5 - t) * 1.5; } });
 };
 
-export const createToggle = (id: ParamId, m: Materials): Control => {
+export const createToggle = (id: ParamId, m: Materials, scale = 1): Control => {
   const object = new THREE.Group();
   object.name = id;
+  object.scale.setScalar(scale);
   const nut = new THREE.CylinderGeometry(0.1, 0.115, 0.05, 6).translate(0, 0.02, 0);
   const collar = new THREE.CylinderGeometry(0.06, 0.07, 0.1, 16).translate(0, 0.07, 0);
   object.add(mesh(boxUV(merge([nut, collar]), 1), m.iron));
@@ -136,6 +137,39 @@ export const createLever = (id: ParamId, m: Materials): Control => {
 export const slot = (w: number, h: number, m: Materials) => {
   const shape = roundedPath(new THREE.Shape(), [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]], 0.05);
   return mesh(supple(new THREE.ShapeGeometry(shape), 0.14), m.slot);
+};
+
+/** La boca del estómago: colmillos en corro que se abren como una flor. */
+export interface Maw { object: THREE.Group; open: (t: number) => void }
+
+export const createMaw = (m: Materials): Maw => {
+  const object = new THREE.Group();
+  object.name = 'maw';
+  const throat = mesh(new THREE.CircleGeometry(0.2, 28), m.slot);
+  throat.position.z = 0.012;
+  object.add(throat);
+  const profile = [[0.052, 0], [0.05, 0.05], [0.036, 0.12], [0.016, 0.185], [0, 0.205]];
+  const fang = tint(boxUV(new THREE.LatheGeometry(profile.map(([x, y]) => new THREE.Vector2(x, y)), 14), 1.4), (p, c) => {
+    const k = 0.62 + 0.38 * smoothstep(0, 0.12, p.y);
+    c.setRGB(k, k * 0.93, k * 0.82);
+  });
+  const count = 7;
+  const hinges = Array.from({ length: count }, (_, i) => {
+    const around = new THREE.Group(), hinge = new THREE.Group();
+    around.rotation.z = (i / count) * Math.PI * 2;
+    hinge.position.set(0, -0.2, 0.06);
+    const tooth = mesh(fang, m.fang);
+    tooth.scale.setScalar(i % 2 ? 0.88 : 1);
+    hinge.add(tooth);
+    around.add(hinge);
+    object.add(around);
+    return hinge;
+  });
+  const grab = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.24).translate(0, 0, 0.1), HIDDEN);
+  object.add(grab);
+  object.traverse((o) => { o.userData.maw = true; });
+  // Cerrada, las puntas se juntan en el centro; abierta, miran al techo y un poco hacia fuera.
+  return { object, open: (t) => { hinges.forEach((h, i) => { h.rotation.x = 0.3 + (1.25 + (i % 2) * 0.14) * t; }); } };
 };
 
 export interface PresetButton { index: number; object: THREE.Group; cap: THREE.Object3D; press: number }

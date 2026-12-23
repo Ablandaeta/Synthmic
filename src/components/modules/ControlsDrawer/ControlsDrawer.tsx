@@ -1,18 +1,20 @@
 import './ControlsDrawer.css';
-import { useSyncExternalStore } from 'react';
-import type { PatchStore } from '@/synth/PatchStore';
+import { useState, useSyncExternalStore } from 'react';
+import type { Instrument } from '@/synth/Instrument';
+import { connectMidi } from '@/synth/midi';
 import { PARAMS, fromUnit, toUnit, type ParamId } from '@/synth/params';
 
 const GROUPS: { title: string; ids: ParamId[] }[] = [
-  { title: 'Voice', ids: ['wave', 'octave', 'voices', 'glide', 'hold'] },
+  { title: 'Voice', ids: ['wave', 'fat', 'sub', 'breath', 'octave', 'voices', 'glide', 'hold'] },
   { title: 'Shape', ids: ['attack', 'decay', 'sustain', 'release'] },
-  { title: 'Tone', ids: ['lowCut', 'highCut', 'bite', 'eq1', 'eq2', 'eq3', 'eq4'] },
-  { title: 'Effects', ids: ['mod', 'wobble', 'echo', 'cave', 'volume'] },
-  { title: 'Beast', ids: ['temper', 'tongue'] },
+  { title: 'Throat', ids: ['open', 'bite', 'gulp', 'snap'] },
+  { title: 'Effects', ids: ['mod', 'wobble', 'width', 'echo', 'cave', 'volume'] },
+  { title: 'Beast', ids: ['temper', 'talk', 'tongue', 'answer'] },
+  { title: 'Equalizer', ids: ['lowCut', 'eq1', 'eq2', 'eq3', 'eq4', 'highCut'] },
 ];
 
 interface ControlsDrawerProps {
-  patch: PatchStore;
+  mimic: Instrument;
   onClose: () => void;
 }
 
@@ -20,8 +22,19 @@ interface ControlsDrawerProps {
  * Los mismos controles del panel como deslizadores nativos: para teclado,
  * lector de pantalla y dedos grandes en pantallas pequeñas.
  */
-export const ControlsDrawer = ({ patch, onClose }: ControlsDrawerProps) => {
+export const ControlsDrawer = ({ mimic, onClose }: ControlsDrawerProps) => {
+  const { patch } = mimic;
   const values = useSyncExternalStore(patch.subscribe, () => patch.snapshot);
+  const [midi, setMidi] = useState('');
+
+  const plug = async () => {
+    try {
+      const names = await connectMidi(mimic);
+      setMidi(names.length ? `Listening to ${names.join(', ')}.` : 'No keyboard found. Plug one in and it will start listening.');
+    } catch {
+      setMidi('The browser didn’t allow it. Check its MIDI permission for this page.');
+    }
+  };
 
   return (
     <aside className="drawer" aria-label="Controls">
@@ -52,6 +65,12 @@ export const ControlsDrawer = ({ patch, onClose }: ControlsDrawerProps) => {
           })}
         </fieldset>
       ))}
+      {'requestMIDIAccess' in navigator && (
+        <div className="drawer__midi">
+          <button type="button" onClick={() => { void plug(); }}>Connect a MIDI keyboard</button>
+          <p role="status">{midi || 'It feels how hard you play.'}</p>
+        </div>
+      )}
     </aside>
   );
 };

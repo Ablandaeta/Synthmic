@@ -1,18 +1,10 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import type { AudioEngine } from '@/audio/AudioEngine';
 import { Instrument } from '@/synth/Instrument';
 import { PLACEMENTS } from '@/synth/panelLayout';
 import { PARAMS } from '@/synth/params';
+import { asEngine, createEngine } from '@/Test/mockEngine';
 import Flat from './Flat';
-
-const createEngine = () => ({
-  initialize: vi.fn().mockResolvedValue(undefined),
-  playTone: vi.fn(), stopTone: vi.fn(), stopAll: vi.fn(),
-  setEnvelope: vi.fn(), setEQBand: vi.fn(), setGlissando: vi.fn(), setPolyphony: vi.fn(), setWaveform: vi.fn(),
-  setModulation: vi.fn(), setModulationRate: vi.fn(), setVolume: vi.fn(), setEcho: vi.fn(), setCave: vi.fn(), setPitchBend: vi.fn(),
-  setMood: vi.fn(),
-});
 
 describe('Flat', () => {
   let engine: ReturnType<typeof createEngine>;
@@ -20,7 +12,7 @@ describe('Flat', () => {
 
   beforeEach(() => {
     engine = createEngine();
-    mimic = new Instrument(engine as unknown as AudioEngine);
+    mimic = new Instrument(asEngine(engine));
   });
   afterEach(() => { vi.useRealTimers(); });
 

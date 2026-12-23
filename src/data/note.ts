@@ -70,5 +70,6 @@ export const COMPUTER_KEY_MAP: Record<string, number> = {
   'l': 14, // D
   'p': 15, // D#
   ';': 16, // E
+  ':': 16, // la misma, con Shift
   'ñ': 16, // E (teclado en español)
 };

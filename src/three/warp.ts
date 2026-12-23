@@ -101,8 +101,8 @@ vec3 mimicWarp(vec3 p) {
   float lipUp = bump((p.y - 2.35) / 0.66) * smoothstep(-0.3, 0.5, p.z) * step(1.3, p.y);
   float lipDown = bump((p.y - 0.8) / 0.55) * smoothstep(2.5, 3.15, p.z) * own;
   float wide = bump((p.x - 0.2) / 4.6), narrow = bump((p.x - 0.2) / 2.3), corner = smoothstep(1.6, 4.6, abs(p.x)) * (1.0 - smoothstep(5.0, 6.0, abs(p.x)));
-  d += lipUp * vec3(0.0, uMouth.x * 0.36 * wide + uMouth.y * 0.2 * narrow + uMouth.z * 0.26 * corner, uMouth.y * 0.42 * narrow);
-  d += lipDown * vec3(0.0, uMouth.z * 0.16 * corner - uMouth.x * 0.19 * wide - uMouth.y * 0.08 * narrow, uMouth.x * 0.17 * wide + uMouth.y * 0.3 * narrow);
+  d += lipUp * vec3(0.0, uMouth.x * 0.36 * wide + uMouth.y * (0.5 * narrow - 0.1 * corner) + uMouth.z * 0.26 * corner, uMouth.y * 0.5 * narrow);
+  d += lipDown * vec3(0.0, uMouth.z * 0.16 * corner - uMouth.x * 0.19 * wide + uMouth.y * (0.16 * corner - 0.24 * narrow), uMouth.x * 0.17 * wide + uMouth.y * 0.36 * narrow);
   }
 
   // Al cerrar un ojo, los pliegues de alrededor se cierran con él.
@@ -164,8 +164,8 @@ export const warpPoint = (warp: Warp, p: THREE.Vector3, out: THREE.Vector3) => {
   const lipUp = y < 1.3 ? 0 : bump((y - 2.35) / 0.66) * smoothstep(-0.3, 0.5, z);
   const lipDown = bump((y - 0.8) / 0.55) * smoothstep(2.5, 3.15, z) * own;
   const wide = bump((x - 0.2) / 4.6), narrow = bump((x - 0.2) / 2.3), corner = smoothstep(1.6, 4.6, Math.abs(x)) * (1 - smoothstep(5, 6, Math.abs(x)));
-  dy += lipUp * (gape * 0.36 * wide + pucker * 0.2 * narrow + grin * 0.26 * corner) + lipDown * (grin * 0.16 * corner - gape * 0.19 * wide - pucker * 0.08 * narrow);
-  dz += lipUp * pucker * 0.42 * narrow + lipDown * (gape * 0.17 * wide + pucker * 0.3 * narrow);
+  dy += lipUp * (gape * 0.36 * wide + pucker * (0.5 * narrow - 0.1 * corner) + grin * 0.26 * corner) + lipDown * (grin * 0.16 * corner - gape * 0.19 * wide + pucker * (0.16 * corner - 0.24 * narrow));
+  dz += lipUp * pucker * 0.5 * narrow + lipDown * (gape * 0.17 * wide + pucker * 0.36 * narrow);
 
   for (const e of warp.uEyes.value) {
     const qx = x - e.x, qy = y - e.y, qz = z - e.z;

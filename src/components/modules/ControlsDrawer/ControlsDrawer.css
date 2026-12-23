@@ -50,3 +50,15 @@
   @keyframes drawer-in { from { transform: translateY(100%); } }
 }
 @media (prefers-reduced-motion: reduce) { .drawer { animation: none; } }
+
+.drawer__midi { margin-top: 1.5rem; }
+.drawer__midi button {
+  padding: 0.55rem 0.9rem;
+  border: 1px solid #7d4c33;
+  border-radius: 4px;
+  background: #4d2b1b;
+  color: var(--bone);
+  font: inherit;
+  cursor: pointer;
+}
+.drawer__midi p { margin: 0.5rem 0 0; color: #d9c9a8; }

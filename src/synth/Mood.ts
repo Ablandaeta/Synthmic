@@ -105,10 +105,11 @@ export class Mood {
     return FEELINGS[this.name];
   }
 
-  /** Alguien tocó una tecla. */
-  note() {
+  /** Alguien tocó una tecla. Los golpes fuertes cuentan más y las caricias lo calman. */
+  note(velocity = 0.75) {
     const chord = this.clock - this.lastNote < CHORD;
-    this.rate += (chord ? 0.2 : 1) / MEMORY;
+    this.rate += ((chord ? 0.2 : 1) * (0.55 + 0.6 * velocity)) / MEMORY;
+    if (velocity < 0.5) this.heat = Math.max(0, this.heat - 0.05);
     this.lastNote = this.clock;
     this.idle = 0;
     // Tocar siempre rompe un humor forzado de siesta: nadie duerme con eso.
@@ -118,6 +119,13 @@ export class Mood {
   /** Le hicieron algo: tirarle de la lengua lo enfada; el dado solo lo despierta. */
   poke(anger = 0) {
     this.heat = Math.min(1, this.heat + anger);
+    this.idle = 0;
+  }
+
+  /** Le dieron de comer: se le pasa el enfado y se pone contento. */
+  treat() {
+    this.heat *= 0.3;
+    this.joy = 1;
     this.idle = 0;
   }
 
