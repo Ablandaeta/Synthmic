@@ -11,6 +11,10 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src'),
     },
   },
+  // Se cargan bajo demanda; sin esto Vite los descubre tarde y recarga la página en desarrollo.
+  optimizeDeps: {
+    include: ['three', 'three/examples/jsm/exporters/GLTFExporter.js'],
+  },
 
   test: {
     globals: true,
