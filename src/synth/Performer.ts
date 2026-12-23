@@ -12,6 +12,11 @@ export class Performer {
   private patch: PatchStore;
   private sounding = new Map<number, number>();
   private latched = new Set<number>();
+  private listeners = new Set<() => void>();
+  /** Teclas que suenan ahora. Cambia de referencia cuando cambia, para quien la dibuja. */
+  pressed: ReadonlySet<number> = new Set<number>();
+  /** Avisa de cada nota nueva: así el mimic sabe cómo lo tratas. */
+  onNote: (() => void) | null = null;
   /** Última tecla tocada: los ojos la siguen. */
   lastMidi: number | null = null;
 
@@ -39,6 +44,8 @@ export class Performer {
     const frequency = midiToFrequency(midi + this.patch.get('octave') * 12);
     this.sounding.set(midi, frequency);
     this.lastMidi = midi;
+    this.onNote?.();
+    this.changed();
     this.engine.playTone(frequency);
   }
 
@@ -51,13 +58,25 @@ export class Performer {
   allOff() {
     this.sounding.clear();
     this.latched.clear();
+    this.changed();
     this.engine.stopAll();
+  }
+
+  subscribe = (listen: () => void) => {
+    this.listeners.add(listen);
+    return () => { this.listeners.delete(listen); };
+  };
+
+  private changed() {
+    this.pressed = new Set(this.sounding.keys());
+    this.listeners.forEach((listen) => listen());
   }
 
   private release(midi: number) {
     const frequency = this.sounding.get(midi);
     this.sounding.delete(midi);
     this.latched.delete(midi);
+    this.changed();
     if (frequency !== undefined) this.engine.stopTone(frequency);
   }
 }
