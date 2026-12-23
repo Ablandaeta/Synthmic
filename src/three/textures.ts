@@ -58,80 +58,84 @@ const paint = (w: number, h: number, relief: number, painter: Painter): Surface 
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     tex.anisotropy = 8;
     if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
+    tex.userData.mimeType = 'image/jpeg'; // para el .glb: son opacas y en PNG pesan el triple
     return tex;
   };
   return { map: texture(color, true), normalMap: texture(normal), roughnessMap: texture(rough) };
 };
 
-/** Madera vieja y seca: veta estirada, nudos y grietas profundas. */
-export const woodSurface = (seed: number, light: RGB, mid: RGB, dark: RGB, wet = 0) => {
+/**
+ * Madera modelada en arcilla: surcos anchos tallados con espátula, pintura oscura
+ * asentada en el fondo y pincel seco en las crestas.
+ */
+export const woodSurface = (seed: number, light: RGB, mid: RGB, dark: RGB, { grooves = 13, wet = 0, carve = 1 } = {}) => {
   const knots = [0, 1, 2].map((i) => ({
-    u: noise2(i * 7.3, 1.1, seed), v: noise2(i * 3.1, 9.7, seed), s: 0.03 + 0.04 * noise2(i, 4, seed),
+    u: noise2(i * 7.3, 1.1, seed), v: noise2(i * 3.1, 9.7, seed), s: 0.035 + 0.035 * noise2(i, 4, seed),
   }));
-  return paint(1024, 512, 3.2, (u, v, out) => {
-    let bend = (fbm2(u * 4, v * 4, 3, seed, 4, 4) - 0.5) * 0.06;
+  return paint(1024, 512, 5, (u, v, out) => {
+    let bend = (fbm2(u * 3, v * 3, 3, seed, 3, 3) - 0.5) * 0.1;
     let knot = 0;
     for (const k of knots) {
-      const du = (u - k.u) * 0.55, dv = v - k.v;
-      const g = Math.exp(-(du * du + dv * dv) / (k.s * k.s));
-      bend += g * (dv > 0 ? 0.03 : -0.03);
-      knot = Math.max(knot, Math.exp(-(du * du + dv * dv) / (k.s * k.s * 0.12)));
+      const du = (u - k.u) * 0.5, dv = v - k.v, r2 = (du * du + dv * dv) / (k.s * k.s);
+      bend += Math.exp(-r2) * (dv > 0 ? 0.035 : -0.035);
+      knot = Math.max(knot, Math.exp(-r2 / 0.16));
     }
     const y = v + bend;
-    const fiber = fbm2(u * 6, y * 96, 3, seed + 3, 6, 0);
-    const band = 0.5 + 0.5 * Math.sin((y * 15 + fbm2(u * 3, y * 6, 3, seed + 5, 3, 0) * 3) * Math.PI * 2);
-    const stain = fbm2(u * 3, v * 3, 4, seed + 11, 3, 3);
-    const split = 1 - Math.abs(noise2(u * 5, y * 26, seed + 21, 5, 0) * 2 - 1);
-    const crack = smoothstep(0.955, 0.995, split) * smoothstep(0.42, 0.62, noise2(u * 6, y * 9, seed + 31, 6, 0));
-    mix(out, mid, light, clamp(fiber * 0.75 + stain * 0.55 - 0.15));
-    toward(out, dark, clamp(band * band * 0.42 + (0.45 - stain) * 0.7 + (0.5 - fiber) * 0.6));
-    toward(out, [dark[0] * 0.3, dark[1] * 0.28, dark[2] * 0.26], clamp(crack * 0.95 + knot * 0.75));
-    out.h = fiber * 0.55 - band * 0.16 - crack * 1.6 - knot * 0.35;
-    out.rough = clamp(0.92 - fiber * 0.16 - wet * (0.35 + 0.25 * stain) + crack * 0.2);
+    // Cada surco tiene principio y fin: el ruido lo abre y lo cierra a lo largo de la tabla.
+    const wave = Math.abs(Math.sin(y * grooves * Math.PI));
+    const depth = smoothstep(0.32, 0.72, noise2(u * 5, Math.floor(y * grooves + 0.5) * 3.7, seed + 21, 5, 0));
+    const groove = Math.pow(1 - wave, 5) * depth;
+    const fine = Math.abs(Math.sin((y * grooves * 3 + fbm2(u * 4, y * 5, 2, seed + 4, 4, 0) * 1.4) * Math.PI));
+    const scratch = Math.pow(1 - fine, 4) * smoothstep(0.45, 0.8, noise2(u * 9, y * 24, seed + 31, 9, 0));
+    const stain = fbm2(u * 3, v * 3, 3, seed + 11, 3, 3);
+    const fiber = fbm2(u * 7, y * 60, 2, seed + 3, 7, 0);
+    mix(out, mid, light, clamp(stain * 1.5 - 0.25 + (wave - 0.6) * 0.5));
+    shade(out, 0.93 + fiber * 0.14);
+    toward(out, dark, clamp(groove * 1.15 * carve + scratch * 0.45 * carve + knot * 0.5 * carve));
+    out.h = (Math.sqrt(wave) * 0.7 * depth - groove * 1.1 - scratch * 0.35 - knot * 0.7) * carve + fiber * 0.1;
+    out.rough = clamp(0.8 - wet * (0.3 + 0.2 * stain) + groove * 0.15);
   });
 };
 
-/** Cuero curtido: poro fino, arrugas y zonas gastadas por el roce. */
+/** Cuero modelado: liso, con manchas suaves de tinte y alguna arruga marcada a mano. */
 export const leatherSurface = (seed: number) =>
-  paint(512, 512, 1.5, (u, v, out) => {
-    const [f1, f2] = worley2(u * 46, v * 46, seed, 46, 46);
-    const pore = smoothstep(0.02, 0.34, f2 - f1);
-    const wear = fbm2(u * 4, v * 4, 5, seed + 5, 4, 4);
-    const crease = 1 - Math.abs(fbm2(u * 7, v * 7, 3, seed + 9, 7, 7) * 2 - 1);
-    const fold = smoothstep(0.9, 1, crease);
-    mix(out, [64, 34, 22], [142, 86, 54], clamp(wear * 1.7 - 0.38));
-    shade(out, 0.84 + pore * 0.18);
-    toward(out, [36, 19, 13], fold * 0.55);
-    out.h = pore * 0.34 + wear * 0.5 - fold * 0.5;
-    out.rough = clamp(0.62 - wear * 0.2 + (1 - pore) * 0.2);
+  paint(512, 512, 2.2, (u, v, out) => {
+    const dye = fbm2(u * 3, v * 3, 3, seed + 5, 3, 3);
+    const lump = fbm2(u * 9, v * 9, 3, seed + 2, 9, 9);
+    const crease = smoothstep(0.55, 0.95, fbm2(u * 5, v * 5, 4, seed + 9, 5, 5)) * 0.8;
+    const [f1] = worley2(u * 60, v * 60, seed, 60, 60);
+    mix(out, [96, 47, 31], [142, 77, 50], clamp(dye * 1.6 - 0.3));
+    shade(out, 0.94 + lump * 0.12);
+    toward(out, [62, 28, 18], crease * 0.5);
+    out.h = lump * 0.7 + smoothstep(0, 0.5, f1) * 0.1 - crease * 0.3;
+    out.rough = clamp(0.5 + (0.5 - dye) * 0.25 + crease * 0.2);
   });
 
-/** Hueso: marfil con vetas sucias a lo largo (eje v) y fisuras finas. */
+/** Hueso de arcilla: marfil con vetas anchas a lo largo (eje v) y pintura sucia en los surcos. */
 export const boneSurface = (seed: number, dirt: number) =>
-  paint(512, 512, 2.4, (u, v, out) => {
-    const streak = fbm2(u * 34, v * 3, 4, seed, 34, 3);
-    const blot = fbm2(u * 5, v * 5, 4, seed + 7, 5, 5);
-    const split = 1 - Math.abs(noise2(u * 13 + blot * 1.4, v * 3, seed + 13, 0, 3) * 2 - 1);
-    const crack = smoothstep(0.97, 1, split) * smoothstep(0.62, 0.8, noise2(u * 9, v * 6, seed + 4, 9, 6));
-    mix(out, [196, 170, 124], [240, 228, 200], clamp(streak * 0.9 + blot * 0.6 - 0.2));
-    toward(out, [122, 88, 50], clamp((0.52 - blot) * 2.2 * dirt + (0.42 - streak) * dirt));
-    toward(out, [58, 38, 22], crack * 0.85);
-    out.h = streak * 0.4 + blot * 0.35 - crack * 1.2;
-    out.rough = clamp(0.5 + (0.5 - blot) * 0.35 + crack * 0.3);
+  paint(512, 512, 3, (u, v, out) => {
+    const streak = fbm2(u * 16, v * 2, 3, seed, 16, 2);
+    const blot = fbm2(u * 4, v * 4, 3, seed + 7, 4, 4);
+    const split = 1 - Math.abs(noise2(u * 9 + blot * 0.35, v * 2, seed + 13, 0, 2) * 2 - 1);
+    const crack = smoothstep(0.95, 1, split) * smoothstep(0.62, 0.8, noise2(u * 5, v * 3, seed + 4, 5, 3)) * clamp(dirt * 1.6);
+    mix(out, [214, 188, 140], [246, 234, 206], clamp(streak * 1.1 + blot * 0.5 - 0.2));
+    toward(out, [156, 114, 68], clamp((0.5 - blot) * 1.6 * dirt + (0.42 - streak) * dirt * 0.8));
+    toward(out, [88, 58, 34], crack * 0.75);
+    out.h = streak * 0.55 + blot * 0.3 - crack * 1.1;
+    out.rough = clamp(0.46 + (0.5 - blot) * 0.25 + crack * 0.25);
   });
 
-/** Relieve de piel húmeda: el color lo pone el SDF por vértice; esto añade poros y venas. */
+/** Piel de cera: bultitos anchos y alguna vena suave. El color lo pone el SDF por vértice. */
 export const fleshSurface = (seed: number) =>
-  paint(512, 512, 3, (u, v, out) => {
-    const [f1, f2] = worley2(u * 22, v * 22, seed, 22, 22);
-    const cell = smoothstep(0, 0.5, f2 - f1);
-    const lump = fbm2(u * 9, v * 9, 4, seed + 3, 9, 9);
-    const vein = smoothstep(0.9, 1, 1 - Math.abs(fbm2(u * 6, v * 6, 4, seed + 8, 6, 6) * 2 - 1));
-    mix(out, [205, 178, 178], [255, 246, 240], clamp(lump * 1.5 - 0.25));
-    shade(out, 0.86 + cell * 0.14);
-    toward(out, [150, 60, 74], vein * 0.4);
-    out.h = cell * 0.22 + lump * 0.8 + vein * 0.2;
-    out.rough = clamp(0.34 + (1 - cell) * 0.2 + lump * 0.12);
+  paint(512, 512, 2.2, (u, v, out) => {
+    const lump = fbm2(u * 7, v * 7, 3, seed + 3, 7, 7);
+    const [f1] = worley2(u * 15, v * 15, seed, 15, 15);
+    const dimple = smoothstep(0.24, 0, f1);
+    const vein = smoothstep(0.92, 1, 1 - Math.abs(fbm2(u * 4, v * 4, 3, seed + 8, 4, 4) * 2 - 1));
+    mix(out, [226, 206, 204], [255, 250, 246], clamp(lump * 1.5 - 0.25));
+    toward(out, [186, 104, 108], vein * 0.3 + dimple * 0.25);
+    out.h = lump * 0.8 - dimple * 0.35 + vein * 0.15;
+    out.rough = clamp(0.4 + lump * 0.14 + dimple * 0.1);
   });
 
 /** Lengua: papilas pequeñas y surco central más oscuro (u = contorno, v = largo). */
@@ -172,6 +176,27 @@ export const paperSurface = (seed: number) =>
     shade(out, 0.9 + fiber * 0.16);
     out.h = cloud * 0.5 + fiber * 0.3;
     out.rough = 0.88;
+  });
+
+/** Muro de piedra modelado a mano: bloques almohadillados con la junta hundida. */
+export const stoneSurface = (seed: number) =>
+  paint(1024, 1024, 4.5, (u, v, out) => {
+    const rows = 5, cols = 3;
+    const wu = u + (fbm2(u * 6, v * 6, 2, seed, 6, 6) - 0.5) * 0.035, wv = v + (fbm2(u * 6, v * 6, 2, seed + 40, 6, 6) - 0.5) * 0.03;
+    const row = Math.floor(((wv % 1) + 1) % 1 * rows);
+    const fv = ((wv * rows) % 1 + 1) % 1;
+    const along = wu * cols + (row % 2) * 0.5 + noise2(row * 5.3, 2, seed) * 0.35;
+    const col = ((Math.floor(along) % cols) + cols) % cols, fu = ((along % 1) + 1) % 1;
+    const edge = Math.min(Math.min(fu, 1 - fu) * 1.5, Math.min(fv, 1 - fv));
+    const pillow = smoothstep(0.02, 0.2, edge);
+    const tone = noise2(col * 7.7, row * 3.9, seed + 3);
+    const lump = fbm2(u * 10, v * 10, 3, seed + 9, 10, 10);
+    const chip = smoothstep(0.66, 0.8, fbm2(u * 16, v * 16, 3, seed + 14, 16, 16));
+    mix(out, [112, 101, 88], [158, 145, 126], clamp(tone * 0.8 + lump * 0.6 - 0.25));
+    toward(out, [72, 61, 51], (1 - pillow) * 0.75);
+    toward(out, [98, 86, 73], chip * 0.35);
+    out.h = pillow * 1.5 + lump * 0.7 - chip * 0.5;
+    out.rough = 0.92;
   });
 
 /** Resina marmolada de los dados. */

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mesh } from '../geometry';
 import { clamp, fbm2, lerp, noise2, smoothstep } from '../noise';
 import type { Materials } from '../materials';
-import type { EyeSpec } from './flesh';
+import type { EyeSpec } from './skin';
 
 /** Iris de reptil proyectado de frente: el centro de la textura mira al jugador. */
 const paintIris = () => {
@@ -60,12 +60,16 @@ const slitGeometry = (radius: number) => {
 };
 
 export interface EyeRig {
+  x: number;
   group: THREE.Group;
   ball: THREE.Group;
   /** 0 cerrado, 1 abierto, >1 sorprendido. */
   open: (t: number) => void;
   /** 0 rendija, 1 redonda. */
   dilate: (t: number) => void;
+  /** 1: fuera. 0: hundido detrás de la madera. */
+  emerge: (t: number) => void;
+  tint: (color: THREE.Color) => void;
 }
 
 export const createEyes = (specs: EyeSpec[], m: Materials): EyeRig[] => {
@@ -76,7 +80,7 @@ export const createEyes = (specs: EyeSpec[], m: Materials): EyeRig[] => {
   const pupilMat = new THREE.MeshPhysicalMaterial({ color: '#020201', roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.04, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const lidMat = m.flesh.clone();
   lidMat.vertexColors = false;
-  lidMat.color.set('#a85a56');
+  lidMat.color.set('#c07a70');
   lidMat.side = THREE.DoubleSide;
 
   return specs.map((e) => {
@@ -94,13 +98,15 @@ export const createEyes = (specs: EyeSpec[], m: Materials): EyeRig[] => {
     const top = mesh(shell, lidMat, 'lid'), bottom = mesh(shell, lidMat, 'lid');
     group.add(ball, top, bottom);
     const rig: EyeRig = {
-      group, ball,
+      x: e.x, group, ball,
       open: (t) => {
         // Ángulo del borde de cada párpado sobre el horizonte del ojo.
         top.rotation.x = -lerp(-0.22, 0.82, clamp(t, 0, 1.25));
         bottom.rotation.x = Math.PI + lerp(0.22, 0.82, clamp(t, 0, 1.25));
       },
       dilate: (t) => { pupil.scale.x = lerp(0.42, 1.75, clamp(t)); },
+      emerge: (t) => { group.position.z = e.z - (1 - t) * (e.radius * 1.1 + e.z); group.visible = t > 0.02; },
+      tint: (color) => { ballMat.color.copy(color); ballMat.emissive.copy(color); },
     };
     rig.open(1);
     rig.dilate(0.25);

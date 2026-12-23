@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { ParamId } from '@/synth/params';
-import { block, boxUV, merge, mesh, roundedPath, tint } from '../geometry';
+import { block, boxUV, merge, mesh, roundedPath, supple, tint } from '../geometry';
 import { smoothstep } from '../noise';
 import type { Materials } from '../materials';
 
@@ -58,9 +58,7 @@ export const createKnob = (id: ParamId, m: Materials, scale = 1): Control => {
   return tag({ id, object, travel: 190, set: (t) => { object.rotation.z = THREE.MathUtils.degToRad(135 - 270 * t); } });
 };
 
-export const FADER = { bottom: 0.44, top: 1.38 };
-
-export const createFader = (id: ParamId, m: Materials): Control => {
+export const createFader = (id: ParamId, m: Materials, length: number): Control => {
   const object = new THREE.Group();
   object.name = id;
   const cap = new THREE.Group();
@@ -71,10 +69,10 @@ export const createFader = (id: ParamId, m: Materials): Control => {
   ]), 1.6);
   cap.add(mesh(body, m.knob), mesh(block(0.255, 0.014, 0.012, 0.004).translate(0, 0, 0.193), m.mark));
   // Zona de agarre generosa: el dedo no es un píxel.
-  const grab = new THREE.Mesh(new THREE.BoxGeometry(0.42, FADER.top - FADER.bottom + 0.3, 0.2), HIDDEN);
-  grab.position.set(0, (FADER.top + FADER.bottom) / 2, 0.1);
+  const grab = new THREE.Mesh(new THREE.BoxGeometry(0.46, length + 0.3, 0.2), HIDDEN);
+  grab.position.set(0, length / 2, 0.1);
   object.add(cap, grab);
-  return tag({ id, object, travel: 150, set: (t) => { cap.position.y = FADER.bottom + (FADER.top - FADER.bottom) * t; } });
+  return tag({ id, object, travel: 90 + length * 60, set: (t) => { cap.position.y = length * t; } });
 };
 
 /** Invisible pero alcanzable por el raycaster. */
@@ -116,10 +114,10 @@ export const createToggle = (id: ParamId, m: Materials): Control => {
   lever.position.y = 0.08;
   const grab = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.5, 0.4).translate(0, 0.2, 0), HIDDEN);
   object.add(lever, grab);
-  return tag({ id, object, travel: 0, set: (t) => { lever.rotation.x = t > 0.5 ? 0.5 : -0.5; } });
+  return tag({ id, object, travel: 0, set: (t) => { lever.rotation.x = 0.5 - t; } });
 };
 
-/** Palanca de octava: mango de ébano que se inclina adelante y atrás. */
+/** Palanca de octava: mango de ébano que se inclina arriba y abajo. */
 export const createLever = (id: ParamId, m: Materials): Control => {
   const object = new THREE.Group();
   object.name = id;
@@ -137,6 +135,28 @@ export const createLever = (id: ParamId, m: Materials): Control => {
 /** Ranura oscura con borde gastado para las ruedas. */
 export const slot = (w: number, h: number, m: Materials) => {
   const shape = roundedPath(new THREE.Shape(), [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]], 0.05);
-  return mesh(new THREE.ShapeGeometry(shape), m.pit);
+  return mesh(supple(new THREE.ShapeGeometry(shape), 0.14), m.slot);
+};
+
+export interface PresetButton { index: number; object: THREE.Group; cap: THREE.Object3D; press: number }
+
+/** Botón de hueso gastado dentro de un aro de hierro. */
+export const createPresetButton = (index: number, m: Materials): PresetButton => {
+  const object = new THREE.Group();
+  object.name = `preset-${index}`;
+  const r = 0.15;
+  const collar = new THREE.TorusGeometry(r + 0.025, 0.035, 12, 32).translate(0, 0, 0.02);
+  const profile = [[r, -0.1], [r, 0.06], [r * 0.95, 0.1], [r * 0.8, 0.128], [r * 0.45, 0.122], [0, 0.13]];
+  const dome = new THREE.LatheGeometry(profile.map(([x, y]) => new THREE.Vector2(x, y)), 32).rotateX(Math.PI / 2);
+  const cap = new THREE.Group();
+  cap.add(mesh(tint(boxUV(dome, 1.4, index * 0.4), (p, c) => {
+    const k = 1 - 0.45 * smoothstep(0.4, 0, Math.hypot(p.x, p.y) / r) * 0.6 - 0.35 * smoothstep(0.85, 1, Math.hypot(p.x, p.y) / r);
+    c.setRGB(k, k * 0.95, k * 0.86);
+  }), m.ivory));
+  const grab = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.38, 0.2).translate(0.32, 0, 0.08), HIDDEN);
+  object.add(mesh(boxUV(collar, 1.4), m.iron), cap, grab);
+  const rig: PresetButton = { index, object, cap, press: 0 };
+  object.traverse((o) => { o.userData.preset = rig; });
+  return rig;
 };
 

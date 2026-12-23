@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 export type P2 = [number, number];
@@ -37,6 +38,20 @@ export const merge = (parts: THREE.BufferGeometry[]) => {
   return mergeGeometries(plain, false)!;
 };
 
+/** Parte los triángulos largos: sin vértices en medio, una tabla no se puede doblar. */
+export const supple = (geo: THREE.BufferGeometry, edge = 0.42) => new TessellateModifier(edge, 24).modify(geo);
+
+/** Se queda con la franja de un contorno convexo entre dos alturas. */
+export const band = (pts: P2[], lo: number, hi: number): P2[] => {
+  const cut = (list: P2[], at: number, keep: (y: number) => boolean) => list.flatMap((p, i): P2[] => {
+    const q = list[(i + 1) % list.length];
+    const cross: P2 = [p[0] + ((q[0] - p[0]) * (at - p[1])) / (q[1] - p[1] || 1), at];
+    if (keep(p[1])) return keep(q[1]) ? [p] : [p, cross];
+    return keep(q[1]) ? [cross] : [];
+  });
+  return cut(cut(pts, lo, (y) => y >= lo), hi, (y) => y <= hi);
+};
+
 /** Desplaza un contorno cerrado (antihorario) hacia afuera (d > 0) o adentro (d < 0). */
 export const offset = (pts: P2[], d: number): P2[] =>
   pts.map((p, i) => {
@@ -66,7 +81,7 @@ export const roundedPath = <T extends THREE.Path>(path: T, pts: P2[], radius: nu
 /** Extruye un perfil (z, y) a lo ancho del sinte, centrado en x. */
 export const extrudeAcross = (shape: THREE.Shape, width: number, x: number, bevel = 0.04) => {
   const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: width - bevel * 2, bevelEnabled: bevel > 0, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3, curveSegments: 8,
+    depth: width - bevel * 2, bevelEnabled: bevel > 0, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 4, curveSegments: 8,
   });
   geo.translate(0, 0, -(width / 2 - bevel));
   geo.rotateY(-Math.PI / 2);
