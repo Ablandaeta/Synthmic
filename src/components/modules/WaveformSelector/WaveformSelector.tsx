@@ -7,7 +7,6 @@ import {
   TriangleIcon,
   SquareIcon,
   SawtoothIcon,
-  WhiteNoiseIcon,
 } from "@/components/atoms/WaveIcons";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -24,7 +23,6 @@ const WAVE_OPTIONS: WaveOption[] = [
   { type: "triangle",   label: "TRIANGLE",    Icon: TriangleIcon },
   { type: "square",     label: "SQUARE",      Icon: SquareIcon },
   { type: "sawtooth",   label: "SAWTOOTH",    Icon: SawtoothIcon },
-  //{ type: "whitenoise", label: "WHITE NOISE", Icon: WhiteNoiseIcon },
 ];
 
 // ── Component ──────────────────────────────────────────────────────────────────
