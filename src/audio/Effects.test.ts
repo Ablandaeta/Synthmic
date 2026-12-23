@@ -1,55 +1,80 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { Effects } from './Effects';
-
-const param = () => ({ value: 0, setTargetAtTime: vi.fn() });
-const node = (extra = {}) => ({ connect: vi.fn(), ...extra });
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createFakeAudio, paramOf, type FakeNode } from '@/Test/fakeAudio';
+import { Effects, ROOMS, roomName, roomsAt } from './Effects';
 
 describe('Effects', () => {
-  let gains: ReturnType<typeof makeGain>[];
-  const makeGain = () => node({ gain: param() }) as { connect: ReturnType<typeof vi.fn>; gain: ReturnType<typeof param> };
-  let ctx: AudioContext;
-  const samples = new Float32Array(3200);
+  let audio: ReturnType<typeof createFakeAudio>;
+  let fx: Effects;
+  beforeEach(() => { audio = createFakeAudio(); fx = new Effects(audio.ctx); });
 
-  beforeEach(() => {
-    gains = [];
-    ctx = {
-      currentTime: 0,
-      sampleRate: 1000,
-      createGain: vi.fn(() => { const g = makeGain(); gains.push(g); return g; }),
-      createDelay: vi.fn(() => node({ delayTime: param() })),
-      createBiquadFilter: vi.fn(() => node({ type: '', frequency: param() })),
-      createConvolver: vi.fn(() => node({ buffer: null })),
-      createBuffer: vi.fn(() => ({ getChannelData: () => samples })),
-    } as unknown as AudioContext;
-  });
+  /** Los nodos que entran directamente en la salida. */
+  const intoOutput = () => audio.nodes.filter((n) => n.outputs.includes(fx.output));
 
   it('debería dejar pasar la señal seca y arrancar con los efectos en silencio', () => {
-    const fx = new Effects(ctx);
-    expect(fx.input.connect).toHaveBeenCalledWith(fx.output);
-    const [, , , echo, cave] = gains;
-    expect(echo.gain.value).toBe(0);
-    expect(cave.gain.value).toBe(0);
+    const [dry, ...wet] = intoOutput();
+    expect(dry).toBe(fx.input as unknown as FakeNode);
+    expect(wet).toHaveLength(2); // eco y coro: las salas no existen todavía
+    for (const w of wet) expect(paramOf(w, 'gain').value).toBe(0);
   });
 
-  it('debería mantener el feedback del eco por debajo de 1 para que no se dispare', () => {
-    new Effects(ctx);
-    expect(gains[2].gain.value).toBeGreaterThan(0);
-    expect(gains[2].gain.value).toBeLessThan(1);
+  it('el eco debería ir de un lado al otro y apagarse solo', () => {
+    const echoes = audio.all('delay').filter((d) => paramOf(d, 'delayTime').value > 0.1);
+    expect(echoes).toHaveLength(2);
+    // Cada retraso vuelve al otro, no a sí mismo, siempre con menos fuerza.
+    echoes.forEach((echo, i) => {
+      const back = audio.all('gain').filter((g) => g.outputs.includes(echo) && (g as unknown) !== fx.input);
+      expect(back).toHaveLength(1);
+      expect(paramOf(back[0], 'gain').value).toBeLessThan(1);
+      const tone = audio.all('filter').find((f) => f.outputs.includes(back[0]))!;
+      expect(echoes[1 - i].outputs).toContain(tone);
+    });
   });
 
-  it('setEcho() y setCave() deberían suavizar el cambio de mezcla', () => {
-    const fx = new Effects(ctx);
-    fx.setEcho(1);
+  it('setWidth() debería separar los ecos y abrir el coro', () => {
+    fx.setWidth(1);
+    const pans = audio.all('panner').map((p) => paramOf(p, 'pan').value).sort();
+    expect(pans).toEqual([-1, -1, 1, 1]);
+    fx.setWidth(0);
+    expect(audio.all('panner').filter((p) => paramOf(p, 'pan').value === 0)).toHaveLength(2);
+  });
+
+  it('setCave() debería construir cada sala solo al entrar, y dejar de alimentarla al salir', () => {
+    vi.useFakeTimers();
+    expect(audio.all('convolver')).toHaveLength(0);
+    fx.setCave(0.25);
+    fx.setCave(0.25);
+    expect(audio.all('convolver')).toHaveLength(1);
+    const cupboard = audio.all('convolver')[0];
+    expect((fx.input as unknown as FakeNode).outputs).toContain(cupboard);
+    fx.setCave(1);
+    vi.runAllTimers();
+    expect(audio.all('convolver')).toHaveLength(2);
+    expect((fx.input as unknown as FakeNode).outputs).not.toContain(cupboard);
+    vi.useRealTimers();
+  });
+
+  it('una sala debería terminar en silencio', () => {
     fx.setCave(0.5);
-    expect(gains[3].gain.setTargetAtTime).toHaveBeenCalledWith(0.7, 0, 0.05);
-    expect(gains[4].gain.setTargetAtTime).toHaveBeenCalledWith(0.45, 0, 0.05);
+    const buffer = audio.all('convolver')[0].buffer as AudioBuffer;
+    const data = buffer.getChannelData(0);
+    const loud = (part: Float32Array) => Math.max(...part.map(Math.abs));
+    expect(loud(data.slice(0, 200))).toBeGreaterThan(0.05);
+    expect(loud(data.slice(-50))).toBeLessThan(loud(data.slice(0, 200)) / 50);
+  });
+});
+
+describe('las salas', () => {
+  it('al aire no debería sonar ninguna, y nunca más de dos a la vez', () => {
+    expect(roomsAt(0).every((level) => level === 0)).toBe(true);
+    for (let v = 0.01; v <= 1; v += 0.01) {
+      const open = roomsAt(v).filter((level) => level > 0.001);
+      expect(open.length).toBeGreaterThan(0);
+      expect(open.length).toBeLessThanOrEqual(2);
+    }
   });
 
-  it('debería generar una cueva que termina en silencio', () => {
-    new Effects(ctx);
-    const head = Math.max(...samples.slice(0, 300).map(Math.abs));
-    const tail = Math.max(...samples.slice(-300).map(Math.abs));
-    expect(head).toBeGreaterThan(0.05);
-    expect(tail).toBeLessThan(head / 50);
+  it('la rueda debería pasar por todas, cada vez más grandes', () => {
+    expect([0, 0.25, 0.5, 0.75, 1].map(roomName)).toEqual(['open air', 'cupboard', 'cellar', 'crypt', 'cavern']);
+    for (let i = 1; i < ROOMS.length; i++) expect(ROOMS[i].seconds).toBeGreaterThan(ROOMS[i - 1].seconds);
   });
 });

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useSynth } from "@/hooks";
 import { Knob } from "@/components/atoms/Knob/Knob";
 import { ModulePanel } from "@/components/layout/ModulePanel";
-import { type Envelope } from "@/audio/Oscillator";
+import { type Envelope } from "@/audio/envelope";
 
 // ── ADSR config ───────────────────────────────────────────────────────────────
 
