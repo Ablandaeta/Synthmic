@@ -1,19 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import type { AudioEngine } from '@/audio/AudioEngine';
+import { asEngine, createEngine } from '@/Test/mockEngine';
 import { Instrument } from './Instrument';
 import { PARAMS, PARAM_IDS, fromUnit, toUnit } from './params';
 import { PRESETS, patchFromRoll } from './presets';
+import { EVEN } from '@/audio/Voice';
 import { midiToFrequency } from './Performer';
 import { scoreSong } from './song';
 import { FIRST_MIDI, LAST_MIDI } from '@/data/note';
-
-const createEngine = () => ({
-  initialize: vi.fn().mockResolvedValue(undefined),
-  playTone: vi.fn(), stopTone: vi.fn(), stopAll: vi.fn(),
-  setEnvelope: vi.fn(), setEQBand: vi.fn(), setGlissando: vi.fn(), setPolyphony: vi.fn(), setWaveform: vi.fn(),
-  setModulation: vi.fn(), setModulationRate: vi.fn(), setVolume: vi.fn(), setEcho: vi.fn(), setCave: vi.fn(), setPitchBend: vi.fn(),
-  setMood: vi.fn(),
-});
 
 describe('params', () => {
   it('toUnit() y fromUnit() deberían ser inversas en todo el recorrido', () => {
@@ -33,13 +26,13 @@ describe('Instrument', () => {
 
   beforeEach(() => {
     engine = createEngine();
-    mimic = new Instrument(engine as unknown as AudioEngine);
+    mimic = new Instrument(asEngine(engine));
   });
   afterEach(() => { vi.useRealTimers(); });
 
   it('debería enviar el sonido inicial completo al motor al nacer', () => {
     expect(engine.setVolume).toHaveBeenCalledWith(PARAMS.volume.initial);
-    expect(engine.setWaveform).toHaveBeenCalledWith('triangle');
+    expect(engine.setWaveform).toHaveBeenCalledWith('sawtooth');
   });
 
   it('set() debería avisar al motor y a los suscriptores una sola vez, y nada si no cambia', () => {
@@ -67,7 +60,7 @@ describe('Instrument', () => {
     mimic.performer.noteOn(60);
     mimic.patch.set('octave', 1);
     mimic.performer.noteOff(60);
-    expect(engine.playTone).toHaveBeenCalledWith(midiToFrequency(60));
+    expect(engine.playTone).toHaveBeenCalledWith(midiToFrequency(60), EVEN);
     expect(engine.stopTone).toHaveBeenCalledWith(midiToFrequency(60));
   });
 
@@ -149,7 +142,7 @@ describe('Instrument', () => {
       expect(engine.playTone).not.toHaveBeenCalled();
     });
 
-    it('tararear no debería apretar teclas ni quedarse colgado, ni con Hold', () => {
+    it('tararear debería bajar la tecla sin contar como que tocas tú, ni quedarse colgado con Hold', () => {
       vi.useFakeTimers();
       mimic.performer.noteOn(60);
       mimic.performer.noteOff(60);
@@ -159,9 +152,62 @@ describe('Instrument', () => {
       vi.advanceTimersByTime(100);
       expect(engine.playTone).toHaveBeenCalledTimes(1);
       expect(mimic.performer.busy).toBe(false);
+      expect(mimic.performer.pressed.size).toBe(1);
       vi.runAllTimers();
       expect(engine.playTone).toHaveBeenCalledTimes(4);
       expect(engine.stopTone).toHaveBeenCalledTimes(4);
+      expect(mimic.performer.pressed.size).toBe(0);
+    });
+
+    /** Deja pasar el tiempo como lo haría quien lo dibuja. */
+    const live = (seconds: number) => {
+      for (let t = 0; t < seconds; t += 0.05) { mimic.tick(0.05); vi.advanceTimersByTime(50); }
+    };
+    const phrase = (...notes: number[]) => {
+      for (const n of notes) { mimic.performer.noteOn(n); live(0.2); mimic.performer.noteOff(n); live(0.05); }
+    };
+
+    it('al terminar una frase debería contestar, y no contestarse a sí mismo', () => {
+      vi.useFakeTimers();
+      phrase(60, 64, 67);
+      expect(engine.playTone).toHaveBeenCalledTimes(3);
+      live(8);
+      const answered = engine.playTone.mock.calls.length;
+      expect(answered).toBeGreaterThan(3);
+      live(8);
+      expect(engine.playTone).toHaveBeenCalledTimes(answered);
+      expect(mimic.performer.pressed.size).toBe(0);
+    });
+
+    it('no debería contestar a dos notas sueltas ni con Answer apagado', () => {
+      vi.useFakeTimers();
+      phrase(60, 64);
+      live(4);
+      expect(engine.playTone).toHaveBeenCalledTimes(2);
+      mimic.patch.set('answer', 0);
+      phrase(60, 64, 67);
+      live(4);
+      expect(engine.playTone).toHaveBeenCalledTimes(5);
+    });
+
+    it('con la boca llena no debería contestar, y comer debería alegrarlo', () => {
+      vi.useFakeTimers();
+      mimic.stomach.press();
+      phrase(60, 64, 67);
+      live(3);
+      expect(engine.playTone).toHaveBeenCalledTimes(3);
+      mimic.stomach.press();
+      expect(engine.chew).toHaveBeenCalledOnce();
+      live(0.2);
+      expect(mimic.mood.name).toBe('happy');
+    });
+
+    it('al irse debería vaciar el estómago y dejar las voces como las del clásico', () => {
+      mimic.stomach.press();
+      mimic.rest();
+      expect(mimic.stomach.state).toBe('empty');
+      expect(engine.spit).toHaveBeenCalled();
+      expect(engine.plain).toHaveBeenCalled();
     });
 
     it('tocar una tecla debería callarlo', () => {

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { lipsAt } from '@/audio/Vowel';
 import type { Instrument } from '@/synth/Instrument';
+import type { Digestion, StomachEvent } from '@/synth/Stomach';
 import { FEELINGS, type MoodName } from '@/synth/Mood';
 import { PARAMS, fromUnit, toUnit, type ParamId } from '@/synth/params';
 import { PRESETS } from '@/synth/presets';
@@ -7,7 +9,7 @@ import { noteName } from '@/data/note';
 import { createEnvironment, createLights } from './lighting';
 import { buildMimic, type MimicModel } from './buildMimic';
 import { BLINK, Spring, blinkAt, gestureOf, type Gesture } from './gestures';
-import { PANEL } from './layout';
+import { KEYS, PANEL } from './layout';
 import { clamp, lerp, makeRng, smoothstep } from './noise';
 import type { Control, PresetButton } from './parts/controls';
 import type { KeyRig } from './parts/keyboard';
@@ -27,9 +29,10 @@ export interface SceneEvents {
 }
 
 type Hit =
-  | { kind: 'key'; key: KeyRig }
+  | { kind: 'key'; key: KeyRig; velocity: number }
   | { kind: 'control'; control: Control }
   | { kind: 'preset'; preset: PresetButton }
+  | { kind: 'maw' }
   | { kind: 'die' }
   | { kind: 'tongue' };
 
@@ -37,6 +40,13 @@ type Hit =
 const damp = (from: number, to: number, speed: number, dt: number) => lerp(from, to, 1 - Math.exp(-speed * dt));
 
 const RATIO_MAX = 2;
+
+/** El botón del estómago hace una cosa distinta según lo que lleve dentro. */
+const MAW: Record<Digestion, { value: string; note: string }> = {
+  empty: { value: 'feed it', note: 'Press, play something, press again' },
+  swallowing: { value: 'swallowing', note: 'Play. Press again and it chews' },
+  chewing: { value: 'chewing', note: 'Press to make it burp' },
+};
 
 /** El plano del panel y el de las mejillas antes de doblarse. */
 const FACE = new THREE.Plane().setFromNormalAndCoplanarPoint(
@@ -75,6 +85,7 @@ export class MimicScene {
   private held = new Map<number, number>(); // puntero → nota
   private drag: { id: number; control: Control; x: number; y: number; from: number } | null = null;
   private turning: { id: number; x: number; y: number } | null = null;
+  private feeding: number | null = null;
 
   // Criatura
   private position = new Map<ParamId, number>();
@@ -82,6 +93,7 @@ export class MimicScene {
   // Todo lo que se mueve en el cuerpo va por muelles: llega, se pasa un poco y se asienta.
   private springs = {
     pose: new Spring(0, 120, 0.62), stretch: new Spring(0, 150, 0.66), gape: new Spring(0, 260, 0.45), grin: new Spring(0, 60, 0.4),
+    pucker: new Spring(0, 110, 0.5), belly: new Spring(0, 70, 0.4), maw: new Spring(0, 170, 0.45),
     lean: new Spring(0, 34, 0.35), twist: new Spring(0, 30, 0.3), nod: new Spring(0, 60, 0.4), sag: new Spring(0, 40, 0.35),
   };
   private breath = 0;
@@ -94,6 +106,8 @@ export class MimicScene {
   private iris = new THREE.Color('#ffffff');
   private irisGoal = new THREE.Color();
   private energy = 0;
+  /** Cuánto de lo que suena lo está diciendo con los labios. */
+  private speech = 0;
   private bite = 0;
   private lids = 0;
   private under = 1;
@@ -146,8 +160,10 @@ export class MimicScene {
       c.set(t);
     }
     this.targets = [model.keyboard, model.tongue.object, model.d20.object];
-    this.panelTargets = [...model.controls.map((c) => c.object), ...model.presets.map((p) => p.object)];
+    this.panelTargets = [...model.controls.map((c) => c.object), ...model.presets.map((p) => p.object), model.maw.object];
     model.eyes.forEach((e) => e.lids(0, 0, 0));
+
+    model.maw.open(0);
 
     this.listen();
     this.resize();
@@ -183,6 +199,15 @@ export class MimicScene {
   wink() {
     this.blinks[1] = 0;
     this.winking = 1;
+  }
+
+  /** Le pasa algo en el estómago: lo nota todo el cuerpo. */
+  gulp(event: StomachEvent) {
+    if (this.calm.matches) return;
+    const { stretch, gape, nod } = this.springs;
+    if (event === 'open') stretch.speed += 0.35;
+    if (event === 'chew') { stretch.speed -= 0.8; this.blinks = [0, -0.02]; }
+    if (event === 'burp') { stretch.speed += 1.1; gape.speed += 16; nod.speed -= 0.5; this.bite = 0.8; this.wink(); }
   }
 
   /** El modelo sin piezas invisibles ni estado, listo para exportar. */
@@ -262,9 +287,14 @@ export class MimicScene {
     raycaster.ray.origin.sub(this.bentBy(raycaster.ray));
     found.push(...raycaster.intersectObjects(this.panelTargets, true));
     found.sort((a, b) => a.distance - b.distance);
-    for (const { object } of found) {
+    for (const { object, point } of found) {
       const d = object.userData;
-      if (d.key) return { kind: 'key', key: d.key as KeyRig };
+      if (d.key) {
+        // Cuanto más cerca del borde, más palanca: suena más fuerte.
+        const near = clamp((point.z - KEYS.back - 0.6) / (KEYS.front - KEYS.back - 0.9));
+        return { kind: 'key', key: d.key as KeyRig, velocity: 0.35 + 0.65 * near };
+      }
+      if (d.maw) return { kind: 'maw' };
       if (d.control) return { kind: 'control', control: d.control as Control };
       if (d.preset) return { kind: 'preset', preset: d.preset as PresetButton };
       if (d.die) return { kind: 'die' };
@@ -300,6 +330,8 @@ export class MimicScene {
     } else if (hit.kind === 'preset') {
       const p = PRESETS[hit.preset.index];
       this.events.onHint({ title: p.name, value: 'press', note: p.line, x, y });
+    } else if (hit.kind === 'maw') {
+      this.events.onHint({ title: 'Stomach', ...MAW[this.instrument.stomach.state], x, y });
     } else if (hit.kind === 'die') {
       this.events.onHint({ title: 'd20', value: 'roll', note: 'A random sound. High rolls get stranger', x, y });
     } else {
@@ -335,7 +367,7 @@ export class MimicScene {
       const now = this.held.get(e.pointerId)!;
       if (next !== null && next !== now) {
         this.instrument.performer.noteOff(now);
-        this.instrument.performer.noteOn(next);
+        this.instrument.performer.noteOn(next, hit?.kind === 'key' ? hit.velocity : undefined);
         this.held.set(e.pointerId, next);
       }
       return;
@@ -358,7 +390,7 @@ export class MimicScene {
     switch (hit.kind) {
       case 'key':
         this.held.set(e.pointerId, hit.key.midi);
-        performer.noteOn(hit.key.midi);
+        performer.noteOn(hit.key.midi, hit.velocity);
         this.events.onHint(null);
         break;
       case 'control': {
@@ -372,6 +404,11 @@ export class MimicScene {
         hit.preset.press = 1;
         this.wink();
         this.events.onPreset(hit.preset.index);
+        break;
+      case 'maw':
+        this.feeding = e.pointerId;
+        this.instrument.stomach.press();
+        this.hint(hit, e.clientX, e.clientY);
         break;
       case 'die':
         this.throwDie(this.events.onRoll());
@@ -396,6 +433,10 @@ export class MimicScene {
       if (e.pointerType === 'touch') this.events.onHint(null);
     }
     if (this.turning?.id === e.pointerId) this.turning = null;
+    if (this.feeding === e.pointerId) {
+      this.feeding = null;
+      this.instrument.stomach.release();
+    }
   };
 
   private onWheel = (e: WheelEvent) => {
@@ -498,7 +539,7 @@ export class MimicScene {
 
   private moveCreature(time: number, dt: number) {
     const { model, instrument } = this;
-    const { patch, performer, mood } = instrument;
+    const { patch, performer, mood, stomach } = instrument;
     const calm = this.calm.matches;
     instrument.tick(dt);
     this.react(mood.name, dt);
@@ -506,7 +547,7 @@ export class MimicScene {
     const gesture = gestureOf(this.mood, calm ? 0 : this.moodTime);
 
     // El sonido manda: `energy` sube de golpe y baja despacio.
-    const level = clamp(instrument.engine.level * 4.2);
+    const level = clamp(instrument.engine.level * 3);
     this.energy = level > this.energy ? damp(this.energy, level, 26, dt) : damp(this.energy, level, 5, dt);
     this.bite = damp(this.bite, 0, 3.2, dt);
     this.yawn = Math.max(0, this.yawn - dt / 2.4);
@@ -522,14 +563,15 @@ export class MimicScene {
     for (const key of model.keys.values()) {
       const down = performer.isDown(key.midi);
       if (down && !key.pressed) {
-        this.bite = Math.max(this.bite, 0.35);
+        const force = performer.strength(key.midi);
+        this.bite = Math.max(this.bite, 0.47 * force);
         // Cada nota lo aplasta un poco, todo a la vez, y ladea la tapa hacia el otro lado.
         this.beat = -this.beat;
-        this.bob = 1;
-        if (!calm) this.springs.stretch.speed -= 0.34;
+        this.bob = 0.4 + 0.8 * force;
+        if (!calm) this.springs.stretch.speed -= 0.1 + 0.32 * force;
       }
       key.pressed = down;
-      key.object.rotation.x = damp(key.object.rotation.x, down ? 0.05 : 0, down ? 45 : 22, dt);
+      key.object.rotation.x = damp(key.object.rotation.x, down ? 0.03 + 0.027 * performer.strength(key.midi) : 0, down ? 45 : 22, dt);
     }
 
     // Un solo cuerpo: la silueta se curva, la tapa se mueve como una cabeza y la boca se abre.
@@ -550,11 +592,22 @@ export class MimicScene {
       springs.nod.step((gesture.nod - yawn * 0.05) * loose, dt),
       springs.sag.step(gesture.sag * loose, dt),
     );
+    // Los labios ponen la vocal que suena: uh, ah, ih. Solo mientras suena algo.
+    const talk = patch.get('talk');
+    this.speech = damp(this.speech, talk * smoothstep(0.03, 0.3, this.energy) * body.wake, 9, dt);
+    const lips = lipsAt(patch.get('mod') / 100), say = this.speech;
+    // Comer: traga con la boca abierta y mastica a bocados.
+    const swallowing = stomach.state === 'swallowing', chewing = stomach.state === 'chewing';
+    const munch = chewing ? 0.5 + 0.5 * Math.sin((calm ? 0 : stomach.time) * 13) : 0;
+    const idle = energy * 0.7 + this.bite * 0.3 + body.gape + gesture.gape + yawn * 0.9;
     warp.uMouth.value.set(
-      springs.gape.step(clamp(energy * 0.7 + this.bite * 0.3 + body.gape + gesture.gape + yawn * 0.9), dt),
-      0,
-      springs.grin.step(mood.feeling.body.grin * body.wake, dt),
+      springs.gape.step(clamp(lerp(idle, 0.1 + lips.gape * 0.95 + this.bite * 0.2, say) + (swallowing ? 0.75 : 0) + munch * 0.42), dt),
+      springs.pucker.step(lips.pucker * say * 1.15, dt),
+      springs.grin.step(lerp(mood.feeling.body.grin * body.wake, lips.grin * 1.25, say), dt),
     );
+    const full = swallowing ? Math.min(1, 0.15 + stomach.time * 0.12 + energy * 0.3) : chewing ? 0.75 + 0.25 * Math.sin((calm ? 0 : stomach.time) * 6.5) : 0;
+    warp.uBelly.value = clamp(springs.belly.step(full, dt), 0, 1.3);
+    model.maw.open(clamp(springs.maw.step(swallowing ? 1 : munch * 0.45, dt), 0, 1.25));
 
     const out = patch.get('tongue') && body.wake > 0.6;
     this.reach = damp(this.reach, out ? 1 : 0, out ? 2.2 : 4.5, dt);

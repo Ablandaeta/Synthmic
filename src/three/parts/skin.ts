@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BOARDS, EYE_SPOTS, PLACEMENTS } from '@/synth/panelLayout';
+import { BOARDS, EAT_BUTTON, EYE_SPOTS, PLACEMENTS } from '@/synth/panelLayout';
 import { PANEL } from '../layout';
 import { mesh } from '../geometry';
 import { noise3, smoothstep } from '../noise';
@@ -7,7 +7,7 @@ import { capsule, ellipsoid, meshSDF, smax, smin, type SDF } from '../sdf';
 import type { Materials } from '../materials';
 import { graft, skin } from './flesh';
 
-// La carne que asoma por el panel: dos ojos y el anillo del volumen.
+// La carne que asoma por el panel: dos ojos, el anillo del volumen y la boca del estómago.
 
 export interface EyeSpec { x: number; y: number; z: number; radius: number; width: number; height: number }
 
@@ -59,31 +59,31 @@ export const createSkin = (m: Materials) => {
   };
 
   const { x: bx, v: by } = big;
+  // La piel termina con su tabla: si pasara a la de abajo, taparía el rótulo.
+  const shelf = BOARDS.find((b) => bx > b.x0 && bx < b.x1 && by > b.v0 && by < b.v1)!.v0;
   add(eyeField(EYES[0], (x, y, z) => {
     let d = ellipsoid(x, y, z, bx + 0.02, by + 0.02, 0, 0.6, 0.48, 0.34);
     d = smin(d, ellipsoid(x, y, z, bx - 0.14, by - 0.32, 0, 0.42, 0.22, 0.2), 0.2);
     d = smin(d, ellipsoid(x, y, z, bx + 0.5, by - 0.04, 0, 0.22, 0.22, 0.13), 0.2);
     d = smin(d, ellipsoid(x, y, z, bx + 0.58, by - 0.4, 0, 0.13, 0.12, 0.12), 0.07);
     return smin(d, ellipsoid(x, y, z, bx - 0.52, by - 0.02, 0, 0.2, 0.17, 0.13), 0.16);
-  }), [bx - 0.98, by - 0.78], [bx + 0.98, by + 0.8], 0.62);
+  }), [bx - 0.98, Math.max(by - 0.78, shelf + 0.02)], [bx + 0.98, by + 0.8], 0.62);
 
-  // El ojo pequeño estira la cola hasta la perilla del carácter.
+  // El ojo pequeño va justo: a los lados tiene rótulos que no puede tapar.
   const { x: sx, v: sy } = small;
-  const knob = PLACEMENTS.find((p) => p.id === 'temper')!;
   add(eyeField(EYES[1], (x, y, z) => {
-    let d = ellipsoid(x, y, z, sx, sy, 0, 0.43, 0.35, 0.27);
-    d = smin(d, capsule(x, y, z, sx - 0.2, sy - 0.14, 0.03, sx - 0.46, sy - 0.32, 0.04, 0.17, 0.11), 0.13);
-    return smin(d, capsule(x, y, z, sx - 0.46, sy - 0.32, 0.04, knob.x + 0.02, knob.v - 0.36, 0.02, 0.1, 0.055), 0.07);
-  }), [knob.x - 0.3, sy - 0.62], [sx + 0.74, sy + 0.66], 0.5);
+    const d = ellipsoid(x, y, z, sx, sy, 0, 0.36, 0.34, 0.27);
+    return smin(d, capsule(x, y, z, sx - 0.16, sy - 0.16, 0.03, sx - 0.28, sy - 0.3, 0.02, 0.13, 0.06), 0.12);
+  }), [sx - 0.46, sy - 0.62], [sx + 0.46, sy + 0.62], 0.5);
 
-  for (const { x: cx, v: cy, fleshy } of PLACEMENTS) {
+  for (const { x: cx, v: cy, fleshy } of [...PLACEMENTS, EAT_BUTTON]) {
     if (!fleshy) continue;
     const ring: SDF = (x, y, z) => {
       const a = Math.atan2(y - cy, x - cx);
       const r = 0.12 * (1 + 0.16 * Math.sin(a * 3 + 1) + 0.08 * Math.sin(a * 7));
       return Math.hypot(Math.hypot(x - cx, y - cy) - fleshy, (z - 0.02) * 0.9) - r + (noise3(x * 5, y * 5, z * 5, 2) - 0.5) * 0.025;
     };
-    add(ring, [cx - fleshy - 0.4, cy - fleshy - 0.4], [Math.min(6.36, cx + fleshy + 0.4), cy + fleshy + 0.4], 0.24);
+    add(ring, [cx - fleshy - 0.3, cy - fleshy - 0.3], [Math.min(6.36, cx + fleshy + 0.3), cy + fleshy + 0.3], 0.24);
   }
   return group;
 };

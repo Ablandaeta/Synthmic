@@ -54,7 +54,7 @@ export const buildMimic = async (onProgress: (done: number) => void) => {
 
   return {
     synth, warp, room, props: props.group,
-    controls: [...panel.controls, ...cheeks.controls], presets: panel.presets,
+    controls: [...panel.controls, ...cheeks.controls], presets: panel.presets, maw: panel.maw,
     keys: keyboard.keys, keyboard: keyboard.group,
     eyes, tongue, d20: props.d20, halo: props.halo, flames: clutter.flames,
   };

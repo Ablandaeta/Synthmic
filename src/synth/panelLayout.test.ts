@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { BOARDS, CHEEK_WHEELS, PANEL_SIZE, PLACEMENTS, PRESET_BUTTONS, SCREWS, SECTIONS } from './panelLayout';
+import { BOARDS, CHEEK_WHEELS, DRAWER_ONLY, EAT_BUTTON, PANEL_SIZE, PLACEMENTS, PRESET_BUTTONS, SCREWS, SECTIONS } from './panelLayout';
 import { PARAM_IDS } from './params';
 import { PRESETS } from './presets';
 
@@ -9,12 +9,13 @@ const SIZE = { knob: [0.3, 0.3], fader: [0.2, 0], wheel: [0.21, 0.5], lever: [0.
 
 const boxes = PLACEMENTS.map((p) => {
   const [w, h] = SIZE[p.kind];
-  return { id: p.id as string, x0: p.x - w, x1: p.x + w, v0: p.v - (p.kind === 'fader' ? 0.08 : h), v1: p.v + (p.travel ?? h) };
+  const k = p.scale ?? 1;
+  return { id: p.id as string, x0: p.x - w * k, x1: p.x + w * k, v0: p.v - (p.kind === 'fader' ? 0.08 : h * k), v1: p.v + (p.travel ?? h * k) };
 });
 
 describe('panelLayout', () => {
   it('cada parámetro debería tener un sitio, y solo uno', () => {
-    const placed = [...PLACEMENTS, ...CHEEK_WHEELS].map((p) => p.id);
+    const placed = [...[...PLACEMENTS, ...CHEEK_WHEELS].map((p) => p.id), ...DRAWER_ONLY];
     expect([...placed].sort()).toEqual([...PARAM_IDS].sort());
   });
 
@@ -32,6 +33,18 @@ describe('panelLayout', () => {
       const apart = a.x1 <= b.x0 || b.x1 <= a.x0 || a.v1 <= b.v0 || b.v1 <= a.v0;
       expect(apart, `${a.id} y ${b.id}`).toBe(true);
     }));
+  });
+
+  it('ningún control debería pisar el rótulo de otro ni el botón de comer', () => {
+    for (const p of PLACEMENTS) {
+      const half = p.label.length * 0.043;
+      for (const b of boxes) {
+        if (b.id === p.id) continue;
+        const over = b.x0 < p.x + half && b.x1 > p.x - half && b.v0 < p.labelV + 0.05 && b.v1 > p.labelV - 0.05;
+        expect(over, `${b.id} sobre ${p.label}`).toBe(false);
+      }
+    }
+    for (const b of boxes) expect(b.v1 < EAT_BUTTON.v - EAT_BUTTON.fleshy || b.x1 < EAT_BUTTON.x - EAT_BUTTON.fleshy, b.id).toBe(true);
   });
 
   it('ningún tornillo debería tapar un rótulo', () => {

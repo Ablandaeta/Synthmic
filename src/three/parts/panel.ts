@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { LOGO_HEIGHT, LOGO_PATH, LOGO_WIDTH } from '@/data/logo';
-import { BOARDS, EYE_SPOTS, LOGO, PLACEMENTS, PRESET_BUTTONS, SCREWS, SECTIONS, type Placement } from '@/synth/panelLayout';
+import { BOARDS, EAT_BUTTON, EYE_SPOTS, LOGO, PLACEMENTS, PRESET_BUTTONS, SCREWS, SECTIONS, type Placement } from '@/synth/panelLayout';
 import { HALF_WIDTH, PANEL } from '../layout';
 import { block, boxUV, merge, mesh, supple } from '../geometry';
 import type { Materials } from '../materials';
-import { createFader, createKnob, createLever, createPresetButton, createToggle, createWheel, slot, type Control } from './controls';
+import { createFader, createKnob, createLever, createMaw, createPresetButton, createToggle, createWheel, slot, type Control } from './controls';
 import { BOARD_GRAIN } from './skin';
 
 const W = 4096;
@@ -32,9 +32,11 @@ const paintDecal = () => {
   blob(EYE_SPOTS.small.x - 0.1, EYE_SPOTS.small.v, 0.75, '132,62,54', 0.4);
   for (const p of PLACEMENTS) {
     if (p.fleshy) blob(p.x, p.v, 0.72, '132,62,54', 0.42);
-    if (p.kind === 'knob') blob(p.x + 0.03, p.v - 0.05, 0.4, '20,11,7', 0.62);
-    if (p.kind === 'toggle' || p.kind === 'lever') blob(p.x, p.v - 0.03, 0.3, '20,11,7', 0.6);
+    const k = p.scale ?? 1;
+    if (p.kind === 'knob') blob(p.x + 0.03, p.v - 0.05, 0.4 * k, '20,11,7', 0.62);
+    if (p.kind === 'toggle' || p.kind === 'lever') blob(p.x, p.v - 0.03, 0.3 * k, '20,11,7', 0.6);
   }
+  blob(EAT_BUTTON.x, EAT_BUTTON.v, 0.6, '132,62,54', 0.42);
   for (const s of SCREWS) blob(...s, 0.15, '20,12,8', 0.55);
   for (const b of PRESET_BUTTONS) blob(b.x, b.v - 0.02, 0.26, '20,11,7', 0.55);
 
@@ -77,7 +79,8 @@ const paintDecal = () => {
 
   // Marcas de cada control.
   for (const p of PLACEMENTS) {
-    word(p.label, p.x, p.labelV, p.kind === 'fader' && p.label.length > 4 ? 0.133 : 0.16);
+    const k = p.scale ?? 1;
+    word(p.label, p.x, p.labelV, (p.kind === 'fader' && p.label.length > 4) || k < 1 ? 0.133 : 0.16);
     ctx.strokeStyle = 'rgba(30,16,9,.75)';
     ctx.fillStyle = 'rgba(26,14,8,.88)';
     if (p.kind === 'fader') {
@@ -90,13 +93,17 @@ const paintDecal = () => {
       const n = p.id === 'wave' ? 3 : 10;
       for (let i = 0; i <= n; i++) {
         const a = THREE.MathUtils.degToRad(225 - (270 * i) / n);
-        ctx.beginPath(); ctx.arc(X(p.x + Math.cos(a) * 0.31), Y(p.v + Math.sin(a) * 0.31), 6, 0, 7); ctx.fill();
+        ctx.beginPath(); ctx.arc(X(p.x + Math.cos(a) * 0.31 * k), Y(p.v + Math.sin(a) * 0.31 * k), 6 * k, 0, 7); ctx.fill();
       }
     } else if (p.kind === 'lever') {
       for (const n of [-2, -1, 0, 1, 2]) word(n > 0 ? `+${n}` : String(n), p.x + 0.3, p.v + n * 0.17, 0.14, { align: 'center' });
-    } else if (p.kind === 'toggle') word('on', p.x, p.v + 0.42, 0.14);
+    } else if (p.kind === 'toggle') {
+      // En la tabla de dos pisos no cabe encima: va al lado.
+      if (k < 1) word('on', p.x + 0.17, p.v + 0.13, 0.12); else word('on', p.x, p.v + 0.42, 0.14);
+    }
   }
-  for (const b of PRESET_BUTTONS) word(b.label, b.x + 0.25, b.v, 0.145, { align: 'left' });
+  word(EAT_BUTTON.label, EAT_BUTTON.x, EAT_BUTTON.labelV, 0.17);
+  for (const b of PRESET_BUTTONS) word(b.label, b.x + 0.23, b.v, 0.133, { align: 'left' });
 
   // El logo, marcado a fuego.
   const width = LOGO.width * SCALE, k = width / LOGO_WIDTH;
@@ -180,7 +187,7 @@ export const createPanel = (m: Materials) => {
       case 'fader': pit(p, 0.075, p.travel! + 0.16, p.travel! / 2); return createFader(p.id, m, p.travel!);
       case 'wheel': pit(p, 0.38, 1.04); return createWheel(p.id, m, 0.62, 0.26, p.x);
       case 'lever': pit(p, 0.16, 0.86); return createLever(p.id, m);
-      case 'toggle': return createToggle(p.id, m);
+      case 'toggle': return createToggle(p.id, m, p.scale);
     }
   };
   for (const p of PLACEMENTS) {
@@ -197,5 +204,8 @@ export const createPanel = (m: Materials) => {
     group.add(button.object);
     return button;
   });
-  return { group, controls, presets };
+  const maw = createMaw(m);
+  maw.object.position.set(EAT_BUTTON.x, EAT_BUTTON.v, 0.02);
+  group.add(maw.object);
+  return { group, controls, presets, maw };
 };

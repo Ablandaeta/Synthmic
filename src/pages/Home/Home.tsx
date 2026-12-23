@@ -7,6 +7,7 @@ import { MimicStage } from '@/components/modules/MimicStage';
 import { useMimicKeys } from '@/hooks/useMimicKeys';
 import type { Instrument } from '@/synth/Instrument';
 import { FEELINGS, type MoodName } from '@/synth/Mood';
+import type { Digestion, StomachEvent } from '@/synth/Stomach';
 import type { MimicScene } from '@/three/MimicScene';
 import type { ViewName } from '@/three/views';
 
@@ -22,6 +23,16 @@ const BLACK_ROW = ['W', 'E', '', 'T', 'Y', 'U', '', 'O', 'P'];
 const WHITE_ROW = ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', ';'];
 
 const TRY_MOODS: MoodName[] = ['asleep', 'sleepy', 'happy', 'angry', 'bored'];
+
+/** Lo que hace el botón del estómago en cada momento. */
+const FEED: Record<Digestion, string> = { empty: 'Feed it', swallowing: 'Make it chew', chewing: 'Make it burp' };
+const DIGESTION: Record<StomachEvent, string> = {
+  open: 'Its mouth is open. Play something, then press again.',
+  chew: 'Chewing. Play over it, or make it burp.',
+  nothing: 'Nothing to chew. Play while its mouth is open.',
+  burp: 'Excuse you.',
+  choke: 'It choked. This browser can’t record sound.',
+};
 
 const leave = () => { if (window.location.hash === '#play') window.location.hash = ''; };
 
@@ -45,6 +56,7 @@ export const Home = ({ mimic, playing }: HomeProps) => {
   const singing = useSyncExternalStore(mimic.subscribeSinging, () => mimic.isSinging);
   const mood = useSyncExternalStore(mimic.mood.subscribe, () => mimic.mood.name);
   const { title, line } = FEELINGS[mood];
+  const digestion = useSyncExternalStore(mimic.stomach.subscribe, () => mimic.stomach.state);
 
   const onReady = useCallback((next: MimicScene | null) => {
     scene.current = next;
@@ -73,7 +85,14 @@ export const Home = ({ mimic, playing }: HomeProps) => {
 
   const toggleSong = () => { if (mimic.isSinging) mimic.hush(); else void mimic.sing(); };
 
-  useMimicKeys(mimic, leave);
+  const feed = () => { void mimic.engine.initialize(); mimic.stomach.press(); };
+
+  useMimicKeys(mimic, leave, playing);
+
+  useEffect(() => mimic.subscribeStomach((event) => {
+    setNotice(DIGESTION[event]);
+    scene.current?.gulp(event);
+  }), [mimic]);
 
   // ── Cámara: sigue a la sección visible, o se planta delante al tocar ──
   useEffect(() => {
@@ -133,16 +152,19 @@ export const Home = ({ mimic, playing }: HomeProps) => {
             <a href="#">Leave</a>
             <p className="mood" data-mood={mood} role="status"><strong>{title}</strong> <span>{line}</span></p>
             {songButton('')}
+            <button type="button" onClick={feed}>{FEED[digestion]}</button>
             <button type="button" onClick={() => setDrawer((open) => !open)} aria-expanded={drawer}>Controls</button>
           </nav>
           <p className="playhelp">
             <span><kbd>A</kbd> to <kbd>;</kbd> play</span>
+            <span><kbd>Shift</kbd> hits harder</span>
             <span><kbd>Z</kbd> <kbd>X</kbd> octave</span>
+            <span><kbd>Space</kbd> feeds it</span>
             <span>Drag a knob up or down</span>
             <span>Drag the table to look around</span>
             <span className="playhelp__tall">Turn it sideways for bigger keys</span>
           </p>
-          {drawer && <ControlsDrawer patch={mimic.patch} onClose={() => setDrawer(false)} />}
+          {drawer && <ControlsDrawer mimic={mimic} onClose={() => setDrawer(false)} />}
         </>
       ) : (
         <main className="pitch">
@@ -162,12 +184,12 @@ export const Home = ({ mimic, playing }: HomeProps) => {
           <section className="scene" data-view="mouth">
             <div className="copy">
               <h2>Put your hands in its mouth</h2>
-              <p>Forty-four bone keys sit between the jaws. Click one, drag across them for a run, or play from the keyboard you’re already using.</p>
+              <p>Forty-four bone keys sit between the jaws. Click one, drag across them for a run, or play from the keyboard you’re already using. Closer to the edge is louder.</p>
               <div className="keymap" role="img" aria-label="Computer keys A to semicolon play the white notes; W, E, T, Y, U, O and P play the black ones.">
                 <div className="keymap__black">{BLACK_ROW.map((k, i) => <kbd key={i} data-gap={!k || undefined}>{k}</kbd>)}</div>
                 <div className="keymap__white">{WHITE_ROW.map((k) => <kbd key={k}>{k}</kbd>)}</div>
               </div>
-              <p className="aside"><kbd>Z</kbd> and <kbd>X</kbd> move it down or up an octave.</p>
+              <p className="aside"><kbd>Z</kbd> and <kbd>X</kbd> move it down or up an octave. Hold <kbd>Shift</kbd> to hit harder.</p>
             </div>
           </section>
 
@@ -181,8 +203,8 @@ export const Home = ({ mimic, playing }: HomeProps) => {
           <section className="scene" data-view="panel">
             <div className="copy">
               <h2>Nothing on the panel is painted on</h2>
-              <p>It reads left to right, the way the sound travels: voice, shape, tone, effects. Drag any of it and listen.</p>
-              <p>Three bone buttons hold ready-made sounds: a growl, a crypt organ and a lullaby. You can also <a href="#flat">play the panel flat</a>.</p>
+              <p>It reads left to right, the way the sound travels: voice, shape, throat, effects. Turn up Talk, then move the Mod wheel, and its lips will say it with you.</p>
+              <p>Three bone buttons hold ready-made sounds: a growl, a crypt choir and a lullaby. You can also <a href="#flat">play the panel flat</a>.</p>
             </div>
           </section>
 
@@ -200,7 +222,16 @@ export const Home = ({ mimic, playing }: HomeProps) => {
             </div>
           </section>
 
-          <section className="scene" data-view="dice">
+          <section className="scene" data-view="mouth">
+            <div className="copy">
+              <h2>Stop, and it answers</h2>
+              <p>Play a few notes and wait. It works out your key and plays something back: brighter if it’s happy, wrong on purpose if you’ve made it angry.</p>
+              <p>You can feed it, too. Press Eat, play, press again, and it chews on what you played, over and over, until you make it burp.</p>
+              <div className="actions"><a className="button" href="#play">Play it</a></div>
+            </div>
+          </section>
+
+          <section className="scene scene--right" data-view="dice">
             <div className="copy">
               <h2>Roll for a new voice</h2>
               <p>The d20 rewrites the sound. A 1 hardly moves it. A 20 takes it somewhere you’ll struggle to get back from.</p>
