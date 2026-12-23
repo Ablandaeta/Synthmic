@@ -39,6 +39,31 @@ describe('Flat', () => {
     expect(mimic.preset).toBe(1);
   });
 
+  it('el botón EAT debería tragar, masticar y decir en qué anda', () => {
+    render(<Flat mimic={mimic} />);
+    const eat = screen.getByRole('button', { name: /^EAT/ });
+    fireEvent.keyDown(eat, { key: 'Enter' });
+    fireEvent.keyUp(eat, { key: 'Enter' });
+    expect(mimic.stomach.state).toBe('swallowing');
+    expect(eat).toHaveAccessibleName(/Swallowing/);
+    fireEvent.keyDown(eat, { key: 'Enter' });
+    expect(engine.chew).toHaveBeenCalled();
+  });
+
+  it('una tecla debería sonar más fuerte cerca del borde', () => {
+    render(<Flat mimic={mimic} />);
+    const key = screen.getByText('C4').parentElement!;
+    vi.spyOn(key, 'getBoundingClientRect').mockReturnValue({ top: 100, height: 200 } as DOMRect);
+    const strengthAt = (clientY: number) => {
+      fireEvent.pointerDown(key, { pointerId: 1, clientY });
+      const strength = mimic.performer.strength(60);
+      fireEvent.pointerUp(key, { pointerId: 1 });
+      return strength;
+    };
+    expect(strengthAt(120)).toBeLessThan(strengthAt(290));
+    expect(mimic.performer.pressed.size).toBe(0);
+  });
+
   it('debería contar el humor en texto', () => {
     vi.useFakeTimers();
     render(<Flat mimic={mimic} />);

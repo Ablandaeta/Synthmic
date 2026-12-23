@@ -1,106 +1,25 @@
 import './Flat.css';
 import { memo, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from 'react';
 import { LOGO_HEIGHT, LOGO_PATH, LOGO_WIDTH } from '@/data/logo';
-import { FIRST_MIDI, LAST_MIDI, isBlackKey, noteName } from '@/data/note';
-import { LOWER_TEETH, TOOTH_SCALE, UPPER_TEETH, lowerAt, upperAt } from '@/data/teeth';
+import { isBlackKey, noteName } from '@/data/note';
 import { useMimicKeys } from '@/hooks/useMimicKeys';
 import type { Instrument } from '@/synth/Instrument';
-import {
-  BOARDS, CHEEK_WHEELS, EYE_SPOTS, LOGO, PANEL_SIZE, PLACEMENTS, PRESET_BUTTONS, SCREWS, SECTIONS, type Placement,
-} from '@/synth/panelLayout';
-import { PARAMS, fromUnit, toUnit, type ParamId } from '@/synth/params';
 import { FEELINGS } from '@/synth/Mood';
+import { BOARDS, CHEEK_WHEELS, EAT_BUTTON, LOGO, PLACEMENTS, PRESET_BUTTONS, SECTIONS, type Placement } from '@/synth/panelLayout';
+import { PARAMS, fromUnit, toUnit, type ParamId } from '@/synth/params';
 import { PRESETS } from '@/synth/presets';
+import type { Digestion } from '@/synth/Stomach';
+import { Face } from './Face';
+import { BoneButton, Maw, Paints, Piece, Wheel } from './parts';
+import {
+  CHEEK_WHEEL, FLOOR, H, KEYBED, KEYS_LEFT, KEYS_RIGHT, KEYS_TOP, KEYS_WIDTH, KEY_BOTTOM, KEY_STEP as STEP, KEY_TOP, PANEL_BOTTOM, PARTS, SIDE,
+  U, W, WHITES, X, Y, type Box,
+} from './plan';
+import { useRelief } from './useRelief';
 
-// El mimic de frente y en plano: el mismo panel que el modelo 3D (synth/panelLayout),
-// dibujado como la ilustración original. Sirve para decidir dónde va cada control
-// y para tocar cuando no hay WebGL.
-
-const U = 100; // píxeles por unidad del modelo
-const SIDE = 66, LID = 74, STRIP = 74, KEYBED = 236, BASE = 96;
-const PANEL_H = PANEL_SIZE.height * U;
-const W = PANEL_SIZE.width * U + SIDE * 2;
-const PANEL_BOTTOM = LID + PANEL_H;
-const KEYS_TOP = PANEL_BOTTOM + STRIP;
-const KEYS_BOTTOM = KEYS_TOP + KEYBED;
-const H = KEYS_BOTTOM + BASE;
-const KEYS_LEFT = SIDE + 145, KEYS_WIDTH = 1030;
-
-const X = (x: number) => SIDE + (x + PANEL_SIZE.width / 2) * U;
-const Y = (v: number) => PANEL_BOTTOM - v * U;
-
-interface PartProps { t: number; p: Placement }
-
-const Knob = ({ t, p }: PartProps) => (
-  <g transform={`scale(${p.scale ?? 1})`}>
-    {p.fleshy && <circle r={36} className="flesh ink" />}
-    {Array.from({ length: 11 }, (_, i) => {
-      const a = ((135 + i * 27) * Math.PI) / 180;
-      return !p.fleshy && <circle key={i} cx={Math.cos(a) * 32} cy={Math.sin(a) * 32} r={1.6} className="burnt" />;
-    })}
-    <circle r={24} className="knob ink" />
-    <circle r={17} cy={-3} className="knob-top" />
-    <line y1={-19} y2={-7} className="mark" transform={`rotate(${-135 + 270 * t})`} />
-  </g>
-);
-
-const Fader = ({ t, p }: PartProps) => {
-  const h = p.travel! * U;
-  return (
-    <g>
-      {Array.from({ length: 9 }, (_, i) => {
-        const y = -(h * i) / 8, r = i % 4 ? 14 : 19;
-        return <path key={i} d={`M${-r} ${y}H-7M7 ${y}H${r}`} className="tick" />;
-      })}
-      <rect x={-4} y={-h - 8} width={8} height={h + 16} rx={3} className="slot" />
-      <g transform={`translate(0 ${-h * t})`}>
-        <rect x={-16} y={-9} width={32} height={18} rx={3} className="knob ink" />
-        <line x1={-12} x2={12} y1={-1} y2={-1} className="mark" />
-      </g>
-    </g>
-  );
-};
-
-const Wheel = ({ t, h = 100, w = 34 }: { t: number; h?: number; w?: number }) => {
-  const ridge = 20, shift = (t * 80) % ridge;
-  return (
-    <g>
-      <rect x={-w / 2 - 4} y={-h / 2} width={w + 8} height={h} rx={4} className="slot" />
-      <rect x={-w / 2} y={-h / 2 + 5} width={w} height={h - 10} rx={9} className="bone ink" />
-      {Array.from({ length: Math.floor((h - 18) / ridge) }, (_, i) => (
-        <line key={i} x1={-w / 2 + 5} x2={w / 2 - 5} y1={h / 2 - 12 - i * ridge - shift} y2={h / 2 - 12 - i * ridge - shift} className="ridge" />
-      ))}
-    </g>
-  );
-};
-
-const Lever = ({ t }: { t: number }) => (
-  <g>
-    {[-2, -1, 0, 1, 2].map((n) => (
-      <text key={n} x={26} y={-n * 17 + 5} className="digit">{n > 0 ? `+${n}` : n}</text>
-    ))}
-    <rect x={-6} y={-42} width={12} height={84} rx={6} className="slot" />
-    <rect x={-13} y={-13 + (0.5 - t) * 68} width={26} height={26} rx={10} className="knob ink" />
-  </g>
-);
-
-const Toggle = ({ t }: { t: number }) => (
-  <g>
-    <circle r={13} className="iron ink" />
-    <rect x={-6} y={t > 0.5 ? -32 : 2} width={12} height={30} rx={6} className="iron ink" />
-    <text y={-38} className="digit digit--mid">on</text>
-  </g>
-);
-
-const draw = (p: Placement, t: number) => {
-  switch (p.kind) {
-    case 'knob': return <Knob t={t} p={p} />;
-    case 'fader': return <Fader t={t} p={p} />;
-    case 'wheel': return <Wheel t={t} />;
-    case 'lever': return <Lever t={t} />;
-    case 'toggle': return <Toggle t={t} />;
-  }
-};
+// El mimic de frente y en plano: el modelo 3D aplastado como un bajorrelieve. Por capas,
+// de atrás adelante: el cuerpo tallado (carve), los mandos y las teclas en SVG, las dos
+// encías talladas y, encima, los ojos y la lengua (Face).
 
 interface ControlProps {
   mimic: Instrument;
@@ -158,102 +77,65 @@ const Control = ({ mimic, id, value, transform, grab, children }: ControlProps) 
       onKeyDown={onKeyDown}
     >
       <title>{`${label}: ${format(value)}. ${hint}`}</title>
-      <rect x={grab[0]} y={grab[1]} width={grab[2]} height={grab[3]} rx={6} className="grab" />
+      <rect x={grab[0]} y={grab[1]} width={grab[2]} height={grab[3]} rx={8} className="grab" />
       {children}
     </g>
   );
 };
 
 const GRAB: Record<Placement['kind'], (p: Placement) => [number, number, number, number]> = {
-  knob: () => [-34, -34, 68, 68],
-  fader: (p) => [-24, -p.travel! * U - 16, 48, p.travel! * U + 32],
+  knob: ({ scale = 1 }) => [-34 * scale, -34 * scale, 68 * scale, 68 * scale],
+  fader: (p) => [-21, -p.travel! * U - 14, 42, p.travel! * U + 28],
   wheel: () => [-23, -52, 46, 104],
   lever: () => [-24, -46, 66, 92],
-  toggle: () => [-28, -44, 56, 88],
+  toggle: ({ scale = 1 }) => [-28 * scale, -36 * scale, 56 * scale, 72 * scale],
 };
 
-const fang = (x: number, y: number, len: number, w: number, dir: 1 | -1, lean: number) =>
-  `M${x - w / 2} ${y}C${x - w / 2} ${y + dir * len * 0.5} ${x + lean} ${y + dir * len * 0.85} ${x + lean} ${y + dir * len}C${x + lean + w * 0.12} ${y + dir * len * 0.8} ${x + w / 2} ${y + dir * len * 0.5} ${x + w / 2} ${y}Q${x} ${y - dir * w * 0.5} ${x - w / 2} ${y}Z`;
+/** La silueta, sin tallar: lo que se ve el segundo que tarda la arcilla. */
+const Blank = memo(() => (
+  <svg viewBox={`0 0 ${W} ${H}`} className="flat__layer flat__blank" aria-hidden="true">
+    <path d={`M8 6H${W - 8}V${FLOOR}H8Z`} fill="#6b3522" />
+    {BOARDS.map((b, i) => <rect key={i} x={X(b.x0) + 2} y={Y(b.v1) + 2} width={(b.x1 - b.x0) * U - 4} height={(b.v1 - b.v0) * U - 4} rx={5} fill="#8a7558" />)}
+    <rect x={SIDE} y={PANEL_BOTTOM} width={W - SIDE * 2} height={KEYS_TOP - PANEL_BOTTOM} fill="#7a674c" />
+    <rect x={KEYS_LEFT - 8} y={KEYS_TOP - 20} width={KEYS_WIDTH + 16} height={KEYBED + 60} rx={10} fill="#0e0806" />
+  </svg>
+));
+Blank.displayName = 'Blank';
 
-/** Encía y dientes: lóbulos sueltos con un trazo oscuro detrás que los une en una sola silueta. */
-const Jaw = ({ upper }: { upper: boolean }) => {
-  const teeth = (upper ? UPPER_TEETH : LOWER_TEETH).map(([px, len], i) => ({
-    x: KEYS_LEFT + (upper ? upperAt : lowerAt)(px) * KEYS_WIDTH, len: len * TOOTH_SCALE * U * 0.92, w: 15 + len * 0.17, lean: Math.sin(i * 4.1) * 4,
-  }));
-  const y = upper ? KEYS_TOP - 30 : KEYS_BOTTOM + 44;
-  const lobes = teeth.map((t, i) => (
-    <ellipse key={i} cx={t.x} cy={y + (upper ? -4 : 6)} rx={t.w * 0.85 + 7} ry={(upper ? 17 : 15) + t.len * 0.24} />
-  ));
-  const band = <rect x={KEYS_LEFT} y={upper ? y - 12 : y - 4} width={KEYS_WIDTH} height={24} rx={12} />;
-  return (
-    <g className="jaw">
-      <g className="flesh-line">{band}{lobes}</g>
-      <g className="flesh">{band}{lobes}</g>
-      {teeth.map((t, i) => <path key={i} d={fang(t.x, y, t.len, t.w, upper ? 1 : -1, t.lean)} className="tooth ink" />)}
-    </g>
-  );
-};
-
-const Eye = ({ x, y, r }: { x: number; y: number; r: number }) => (
-  <g transform={`translate(${x} ${y})`}>
-    <path d={`M${-r * 1.9} ${r * 0.1}C${-r * 1.5} ${-r * 1.7} ${r * 1.2} ${-r * 1.9} ${r * 1.9} ${-r * 0.2}C${r * 1.8} ${r * 1.5} ${-r * 1.1} ${r * 1.9} ${-r * 1.9} ${r * 0.1}Z`} className="flesh ink" />
-    <path d={`M${-r} 0Q0 ${-r * 1.25} ${r} 0Q0 ${r * 1.25} ${-r} 0Z`} className="iris ink" />
-    <ellipse rx={r * 0.13} ry={r * 0.56} className="pupil" />
-  </g>
-);
-
-/** Todo lo que no cambia al tocar. Va aparte para no redibujarlo con cada perilla. */
-const Body = memo(() => (
-  <g>
-    <rect x={2} y={2} width={W - 4} height={H - 4} rx={26} className="leather ink" />
-    <rect x={13} y={13} width={W - 26} height={H - 26} rx={18} className="stitch" />
-    <rect x={SIDE - 13} y={LID - 8} width={W - (SIDE - 13) * 2} height={H - LID - 8} rx={6} className="stitch" />
-    <rect x={SIDE} y={14} width={W - SIDE * 2} height={LID - 14} className="leather-dark ink" />
-    {[430, 880].map((x) => <rect key={x} x={X(-6.4) + x} y={4} width={62} height={LID - 2} rx={4} className="leather ink" />)}
-
-    {BOARDS.map((b, i) => (
-      <g key={i}>
-        <rect x={X(b.x0)} y={Y(b.v1)} width={(b.x1 - b.x0) * U} height={(b.v1 - b.v0) * U} className="wood ink" />
-        {Array.from({ length: Math.round((b.v1 - b.v0) * 7) }, (_, k) => {
-          const y = Y(b.v1) + 13 + k * 14.6, x0 = X(b.x0) + 8 + ((k * 97 + i * 61) % 180), len = 90 + ((k * 137 + i * 53) % 260);
-          return <path key={k} d={`M${x0} ${y}q${len / 2} ${k % 2 ? 5 : -5} ${Math.min(len, X(b.x1) - 8 - x0)} 0`} className="grain" />;
-        })}
-      </g>
-    ))}
-    {SCREWS.map(([x, v], i) => <circle key={i} cx={X(x)} cy={Y(v)} r={5} className="iron ink" />)}
+/** Rótulos marcados a fuego. Van aparte para no redibujarlos con cada perilla. */
+const Lettering = memo(() => (
+  <g className="lettering">
     {SECTIONS.map((s) => (
       <g key={s.title}>
         <path d={`M${X(s.x0)} ${Y(s.v) + 13}v-9H${X(s.x1)}v9`} className="bracket" />
         <text x={X((s.x0 + s.x1) / 2)} y={Y(s.v) - 3} className="heading">{s.title}</text>
       </g>
     ))}
-    {PLACEMENTS.map((p) => <text key={p.id} x={X(p.x)} y={Y(p.labelV) + 5} className={p.kind === 'fader' ? 'label label--tight' : 'label'}>{p.label}</text>)}
+    {PLACEMENTS.map((p) => <text key={p.id} x={X(p.x)} y={Y(p.labelV) + 5} className={p.kind === 'fader' || p.scale ? 'label label--tight' : 'label'}>{p.label}</text>)}
+    {PRESET_BUTTONS.map((b) => <text key={b.label} x={X(b.x) + 25} y={Y(b.v) + 5} className="label label--tight label--left">{b.label}</text>)}
+    <text x={X(EAT_BUTTON.x)} y={Y(EAT_BUTTON.labelV) + 5} className="label">{EAT_BUTTON.label}</text>
     <path
       d={LOGO_PATH} fillRule="evenodd" className="burnt"
       transform={`translate(${X(LOGO.x - LOGO.width / 2)} ${Y(LOGO.v) - (LOGO_HEIGHT * LOGO.width * U) / LOGO_WIDTH / 2}) scale(${(LOGO.width * U) / LOGO_WIDTH})`}
     />
-    <Eye x={X(EYE_SPOTS.big.x)} y={Y(EYE_SPOTS.big.v)} r={36} />
-    <Eye x={X(EYE_SPOTS.small.x)} y={Y(EYE_SPOTS.small.v)} r={24} />
-
-    <rect x={SIDE} y={PANEL_BOTTOM} width={W - SIDE * 2} height={STRIP} className="wood wood--dark ink" />
-    <rect x={SIDE} y={KEYS_TOP} width={W - SIDE * 2} height={KEYBED} className="leather-dark ink" />
-    <rect x={KEYS_LEFT} y={KEYS_TOP - 6} width={KEYS_WIDTH} height={KEYBED + 40} className="slot" />
-    <rect x={SIDE} y={KEYS_BOTTOM + 34} width={W - SIDE * 2} height={BASE - 44} className="wood wood--dark ink" />
   </g>
 ));
-Body.displayName = 'Body';
+Lettering.displayName = 'Lettering';
 
-const WHITES = Array.from({ length: LAST_MIDI - FIRST_MIDI + 1 }, (_, i) => FIRST_MIDI + i).filter((n) => !isBlackKey(n));
-const STEP = KEYS_WIDTH / WHITES.length;
+const WHITE_H = KEY_BOTTOM - KEY_TOP, BLACK_H = KEYBED * 0.62, BLACK_W = 23;
 
 const Keys = ({ mimic }: { mimic: Instrument }) => {
   const held = useRef(new Map<number, number>());
   const down = useSyncExternalStore(mimic.performer.subscribe, () => mimic.performer.pressed);
   const play = (e: PointerEvent, midi: number) => {
     void mimic.engine.initialize();
-    (e.target as Element).releasePointerCapture?.(e.pointerId);
+    const target = e.target as Element;
+    target.releasePointerCapture?.(e.pointerId);
     held.current.set(e.pointerId, midi);
-    mimic.performer.noteOn(midi);
+    // Cuanto más cerca del borde, más palanca: suena más fuerte. Igual que en el 3D.
+    const { top, height } = target.getBoundingClientRect();
+    const near = height ? Math.min(1, Math.max(0, (e.clientY - top) / height)) : 0.6;
+    mimic.performer.noteOn(midi, 0.35 + 0.65 * near);
   };
   const lift = (e: PointerEvent) => {
     const midi = held.current.get(e.pointerId);
@@ -261,28 +143,76 @@ const Keys = ({ mimic }: { mimic: Instrument }) => {
     held.current.delete(e.pointerId);
   };
   const slide = (e: PointerEvent, midi: number) => { if (held.current.has(e.pointerId)) { lift(e); play(e, midi); } };
-  const key = (midi: number, x: number, w: number, h: number, name: string) => (
-    <rect
-      key={midi} x={x} y={KEYS_TOP - 6} width={w} height={h} rx={3} className={`${name} ink`} data-down={down.has(midi) || undefined}
-      onPointerDown={(e) => play(e, midi)} onPointerEnter={(e) => slide(e, midi)}
-    ><title>{noteName(midi)}</title></rect>
-  );
+  const touch = (midi: number) => ({ onPointerDown: (e: PointerEvent) => play(e, midi), onPointerEnter: (e: PointerEvent) => slide(e, midi) });
+
   return (
-    <g onPointerUp={lift} onPointerLeave={lift} onPointerCancel={lift}>
-      {WHITES.map((midi, i) => key(midi, KEYS_LEFT + i * STEP, STEP, KEYBED - 2, 'white'))}
-      {WHITES.map((midi, i) => i < WHITES.length - 1 && isBlackKey(midi + 1) && key(midi + 1, KEYS_LEFT + (i + 1) * STEP - 12, 24, KEYBED * 0.6, 'black'))}
+    <g className="keys" onPointerUp={lift} onPointerLeave={lift} onPointerCancel={lift}>
+      {WHITES.map((midi, i) => {
+        const x = KEYS_LEFT + i * STEP;
+        return (
+          <g key={midi} className="key" data-down={down.has(midi) || undefined}>
+            <rect x={x + 1.2} y={KEY_TOP} width={STEP - 2.4} height={WHITE_H} rx={4} className="white" {...touch(midi)}><title>{noteName(midi)}</title></rect>
+            <path d={`M${x + 3} ${KEY_TOP}V${KEY_TOP + WHITE_H - 5}`} className="key__lit" />
+            <path d={`M${x + STEP - 3} ${KEY_TOP}V${KEY_TOP + WHITE_H - 5}`} className="key__shade" />
+          </g>
+        );
+      })}
+      {WHITES.map((midi, i) => {
+        if (i === WHITES.length - 1 || !isBlackKey(midi + 1)) return null;
+        const x = KEYS_LEFT + (i + 1) * STEP - BLACK_W / 2;
+        return (
+          <g key={midi + 1} className="key key--black" data-down={down.has(midi + 1) || undefined}>
+            <rect x={x + 3} y={KEY_TOP} width={BLACK_W + 4} height={BLACK_H + 9} rx={6} className="cast" />
+            <rect x={x} y={KEY_TOP} width={BLACK_W} height={BLACK_H} rx={4} className="black" {...touch(midi + 1)}><title>{noteName(midi + 1)}</title></rect>
+            <rect x={x + 3.5} y={KEY_TOP} width={BLACK_W - 8} height={BLACK_H - 12} rx={3} className="black__top" />
+          </g>
+        );
+      })}
+      {/* La sombra de la encía sobre las teclas. */}
+      <rect x={KEYS_LEFT} y={KEY_TOP} width={KEYS_RIGHT - KEYS_LEFT} height={78} fill="url(#f-gum-shade)" pointerEvents="none" />
     </g>
   );
 };
+
+/** Qué hace el botón EAT según lo que lleve en el estómago. */
+const FEEDING: Record<Digestion, string> = {
+  empty: 'Feed it a phrase',
+  swallowing: 'Swallowing. Press again and it chews',
+  chewing: 'Chewing. Press to make it burp',
+};
+
+const Eat = ({ mimic }: { mimic: Instrument }) => {
+  const state = useSyncExternalStore(mimic.stomach.subscribe, () => mimic.stomach.state);
+  const press = () => { void mimic.engine.initialize(); mimic.stomach.press(); };
+  const isPress = (e: KeyboardEvent) => e.key === 'Enter' || e.key === ' ';
+  return (
+    <g
+      transform={`translate(${X(EAT_BUTTON.x)} ${Y(EAT_BUTTON.v)})`} className="control" role="button" tabIndex={0}
+      aria-label={`${EAT_BUTTON.label}: ${FEEDING[state]}`}
+      onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); press(); }}
+      onPointerUp={() => mimic.stomach.release()} onPointerCancel={() => mimic.stomach.release()}
+      onKeyDown={(e) => { if (isPress(e)) { e.preventDefault(); if (!e.repeat) press(); } }}
+      onKeyUp={(e) => { if (isPress(e)) mimic.stomach.release(); }}
+    >
+      <title>{FEEDING[state]}</title>
+      <circle r={36} className="grab" />
+      <Maw state={state} />
+    </g>
+  );
+};
+
+/** Un trozo del dibujo, como sitio dentro del escenario. */
+const place = ({ x0, y0, x1, y1 }: Box) => ({ left: `${(x0 / W) * 100}%`, top: `${(y0 / H) * 100}%`, width: `${((x1 - x0) / W) * 100}%`, height: `${((y1 - y0) / H) * 100}%` });
 
 const leave = () => { window.location.hash = ''; };
 
 export default function Flat({ mimic }: { mimic: Instrument }) {
   const values = useSyncExternalStore(mimic.patch.subscribe, () => mimic.patch.snapshot);
-  const [preset, setPreset] = useState(mimic.preset);
-  const load = (index: number) => { void mimic.engine.initialize(); mimic.loadPreset(index); setPreset(index); };
-  useMimicKeys(mimic, leave);
   const mood = useSyncExternalStore(mimic.mood.subscribe, () => mimic.mood.name);
+  const [preset, setPreset] = useState(mimic.preset);
+  const page = useRelief();
+  const load = (index: number) => { void mimic.engine.initialize(); mimic.loadPreset(index); setPreset(index); };
+  useMimicKeys(mimic, leave, true);
 
   // Aquí no hay escena que marque el paso, pero el mimic sigue teniendo humor.
   useEffect(() => {
@@ -291,44 +221,53 @@ export default function Flat({ mimic }: { mimic: Instrument }) {
   }, [mimic]);
 
   return (
-    <main className="flat">
+    <main className="flat" ref={page}>
       <header>
         <h1>The panel, flat</h1>
-        <p>Same controls and same sound as the 3D mimic, without the depth.</p>
         <p role="status"><strong>{FEELINGS[mood].title}</strong> {FEELINGS[mood].line}</p>
         <nav><a href="#play">See it in 3D</a> <a href="#">Home</a></nav>
       </header>
-      <svg viewBox={`0 0 ${W} ${H + 20}`} className="flat__synth" data-mood={mood} aria-label="Synthmic control panel" role="group">
-        <Body />
-        {PLACEMENTS.map((p) => (
-          <Control key={p.id} mimic={mimic} id={p.id} value={values[p.id]} transform={`translate(${X(p.x)} ${Y(p.v)})`} grab={GRAB[p.kind](p)}>
-            {draw(p, toUnit(p.id, values[p.id]))}
-          </Control>
-        ))}
-        {PRESET_BUTTONS.map((b, i) => (
-          <g
-            key={b.label} transform={`translate(${X(b.x)} ${Y(b.v)})`} className="control" role="button" tabIndex={0} aria-label={`Load ${PRESETS[i].name}`}
-            onClick={() => load(i)}
-            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); load(i); } }}
-          >
-            <title>{`${PRESETS[i].name}. ${PRESETS[i].line}`}</title>
-            <rect x={-18} y={-18} width={90} height={36} className="grab" />
-            <rect x={-15} y={-13} width={30} height={26} rx={9} className="bone ink" />
-            {preset === i && <circle r={4} className="lit" />}
-            <text x={22} y={5} className="label label--left">{b.label}</text>
-          </g>
-        ))}
-        {CHEEK_WHEELS.map(({ id, label }, i) => (
-          <g key={id}>
-            <Control mimic={mimic} id={id} value={values[id]} transform={`translate(${SIDE + 44 + i * 60} ${KEYS_TOP + 100})`} grab={[-26, -66, 52, 132]}>
-              <Wheel t={toUnit(id, values[id])} h={124} w={30} />
-            </Control>
-            <text x={SIDE + 44 + i * 60} y={KEYS_TOP + 188} className="label label--gold">{label}</text>
-          </g>
-        ))}
-        <Keys mimic={mimic} />
-        <g pointerEvents="none"><Jaw upper /><Jaw upper={false} /></g>
-      </svg>
+      <div className="flat__scroll">
+        <div className="flat__stage">
+          <Blank />
+          <canvas data-part="body" className="flat__layer flat__clay" aria-hidden="true" />
+          <svg viewBox={`0 0 ${W} ${H}`} className="flat__layer flat__synth" aria-label="Synthmic control panel" role="group">
+            <Paints />
+            <Lettering />
+            {PLACEMENTS.map((p) => (
+              <Control key={p.id} mimic={mimic} id={p.id} value={values[p.id]} transform={`translate(${X(p.x)} ${Y(p.v)})`} grab={GRAB[p.kind](p)}>
+                <Piece p={p} t={toUnit(p.id, values[p.id])} />
+              </Control>
+            ))}
+            {PRESET_BUTTONS.map((b, i) => (
+              <g
+                key={b.label} transform={`translate(${X(b.x)} ${Y(b.v)})`} className="control" role="button" tabIndex={0}
+                aria-label={`Load ${PRESETS[i].name}`} aria-pressed={preset === i}
+                onClick={() => load(i)}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); load(i); } }}
+              >
+                <title>{`${PRESETS[i].name}. ${PRESETS[i].line}`}</title>
+                <rect x={-20} y={-19} width={100} height={38} rx={8} className="grab" />
+                <BoneButton lit={preset === i} />
+              </g>
+            ))}
+            <Eat mimic={mimic} />
+            {CHEEK_WHEELS.map(({ id, label }, i) => (
+              <g key={id}>
+                <Control mimic={mimic} id={id} value={values[id]} transform={`translate(${CHEEK_WHEEL.x(i)} ${CHEEK_WHEEL.y})`} grab={[-26, -66, 52, 132]}>
+                  <Wheel t={toUnit(id, values[id])} h={CHEEK_WHEEL.h} w={CHEEK_WHEEL.w} />
+                </Control>
+                <text x={CHEEK_WHEEL.x(i)} y={CHEEK_WHEEL.y + 84} className="label label--gold">{label}</text>
+              </g>
+            ))}
+            <Keys mimic={mimic} />
+          </svg>
+          <canvas data-part="ivory" className="flat__clay flat__ivory" style={place(PARTS.ivory)} aria-hidden="true" />
+          <canvas data-part="lower" className="flat__clay flat__jaw flat__jaw--lower" style={place(PARTS.lower)} aria-hidden="true" />
+          <canvas data-part="upper" className="flat__clay flat__jaw flat__jaw--upper" style={place(PARTS.upper)} aria-hidden="true" />
+          <Face mimic={mimic} />
+        </div>
+      </div>
     </main>
   );
 }
