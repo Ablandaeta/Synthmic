@@ -1,5 +1,10 @@
-import { Oscillator, type Envelope } from './Oscillator';
+import { EVEN, NO_FLESH, OPEN_THROAT, Voice, type Flesh, type Throat } from './Voice';
+import type { Envelope } from './envelope';
 import { LFO } from './LFO';
+import { Effects } from './Effects';
+import { Looper } from './Looper';
+import { Temperament, type Tint } from './Temperament';
+import { Vowel } from './Vowel';
 import { EQ, type EQBandId, type EQBandParams } from './EQ';
 // Extendemos el global Window para incluir webkitAudioContext de Safari
 declare global {
@@ -13,8 +18,8 @@ export class AudioEngine {
   private ctx: AudioContext;
   // Canal maestro de volumen
   private masterGain: GainNode;
-  // Map para guardar los osciladores activos
-  private activeOscillators: Map<number, Oscillator> = new Map();
+  // Map para guardar las voces activas
+  private voices: Map<number, Voice> = new Map();
   // Polifonia
   private currentPolyphony: number = 10;
   // Detune
@@ -28,15 +33,35 @@ export class AudioEngine {
     sustain: 0.9,
     release: 0.5,
   };
+  // La garganta y la carne de cada nota. Sin tocar nada, una voz es un solo oscilador
+  private throat: Throat = OPEN_THROAT;
+  private flesh: Flesh = NO_FLESH;
   private globalLFO: LFO | null = null;
   
-  private monoOscillator: Oscillator | null = null;
+  private monoVoice: Voice | null = null;
   private monoNoteFrequency: number | null = null;
 
   private currentGlissando: number = 0;
+  // Teclas apretadas en modo mono, de la más vieja a la más nueva
+  private heldNotes: number[] = [];
+
+  // Se recuerdan aparte porque el LFO no existe hasta initialize()
+  private currentModulation: number = 0;
+  private currentModulationRate: number = 5;
+  // Cuánto habla: al hablar, la rueda Mod mueve los labios en vez del vibrato
+  private talk: number = 0;
 
   // Instancia del ecualizador
   private eq: EQ;
+  private effects: Effects;
+  private temperament: Temperament;
+  private vowel: Vowel;
+  private looper: Looper;
+  // Lo que el humor suma a la afinación y al vibrato, en cents
+  private moodDetune: number = 0;
+  private moodVibrato: number = 0;
+  private analyser: AnalyserNode;
+  private meter: Float32Array<ArrayBuffer>;
   
   // Estado actual del EQ (para la UI)
   private currentEQ: Record<EQBandId, EQBandParams> = {
@@ -65,12 +90,38 @@ export class AudioEngine {
       this.eq.updateBand(bandId as EQBandId, params);
     }
 
-    // Conectamos: EQ -> Volumen (masterGain) -> Altavoces (destination)
-    this.eq.connectOutput(this.masterGain);
+    // El limitador solo entra con muchas voces a la vez: una nota suelta ni lo roza
+    const limiter = this.ctx.createDynamicsCompressor();
+    limiter.threshold.value = -7;
+    limiter.knee.value = 5;
+    limiter.ratio.value = 20;
+    limiter.attack.value = 0.002;
+    limiter.release.value = 0.16;
+
+    // El analizador deja que la interfaz reaccione al sonido, esté como esté el volumen
+    this.analyser = this.ctx.createAnalyser();
+    this.analyser.fftSize = 1024;
+    this.meter = new Float32Array(this.analyser.fftSize);
+
+    // Voces -> EQ -> Humor -> Boca -> Efectos -> Limitador -> Analizador -> Volumen -> Altavoces
+    //                          └─► Estómago ─┘
+    this.effects = new Effects(this.ctx);
+    this.temperament = new Temperament(this.ctx);
+    this.vowel = new Vowel(this.ctx);
+    this.looper = new Looper(this.ctx);
+    this.eq.connectOutput(this.temperament.input);
+    this.temperament.connectOutput(this.vowel.input);
+    this.vowel.connectOutput(this.effects.input);
+    this.vowel.connectOutput(this.looper.input);
+    this.looper.connectOutput(this.effects.input);
+    this.effects.connectOutput(limiter);
+    limiter.connect(this.analyser);
+    // El volumen va al final: antes del limitador, subirlo solo aplastaba más el sonido
+    this.analyser.connect(this.masterGain);
     this.masterGain.connect(this.ctx.destination);
 
     // Volumen inicial
-    this.masterGain.gain.value = 0.3;
+    this.masterGain.gain.value = 0.7;
   }
 
   // Los navegadores bloquean el audio hasta que el usuario interactúa.
@@ -80,8 +131,9 @@ export class AudioEngine {
       await this.ctx.resume();
     }
     if(!this.globalLFO){
-      this.globalLFO = new LFO(this.ctx, 'sine', 5);
+      this.globalLFO = new LFO(this.ctx, 'sine', this.currentModulationRate);
       this.globalLFO.start();
+      this.setModulation(this.currentModulation);
     }
   }
 
@@ -108,6 +160,14 @@ export class AudioEngine {
     return this.currentEQ;
   }
 
+  /** Volumen instantáneo (RMS) de la salida, entre 0 y 1 aprox. */
+  get level() {
+    this.analyser.getFloatTimeDomainData(this.meter);
+    let sum = 0;
+    for (const v of this.meter) sum += v * v;
+    return Math.sqrt(sum / this.meter.length);
+  }
+
   // METHODS
   // Método para cambiar el volumen
   setVolume(value: number) {
@@ -119,6 +179,19 @@ export class AudioEngine {
   // Método para cambiar el tipo de onda
   setWaveform(type: OscillatorType) {
     this.currentWaveform = type;
+    this.voices.forEach((voice) => voice.setWaveform(type));
+  }
+
+  // El filtro de cada nota: las que ya suenan también lo notan
+  setThroat(params: Partial<Throat>) {
+    this.throat = { ...this.throat, ...params };
+    this.voices.forEach((voice) => voice.setThroat(this.throat));
+  }
+
+  // Segundo oscilador, sub y aire
+  setFlesh(params: Partial<Flesh>) {
+    this.flesh = { ...this.flesh, ...params };
+    this.voices.forEach((voice) => voice.setFlesh(this.flesh));
   }
 
   // Método para cambiar la forma del Envelope
@@ -130,8 +203,14 @@ export class AudioEngine {
   // Método para cambiar la polifonia
   setPolyphony(polyphony: number) {
     this.currentPolyphony = Math.max(1, Math.min(polyphony, 16));
-    while (this.activeOscillators.size > this.currentPolyphony) {
-      this.stopOldestOscillator();
+    if (this.currentPolyphony > 1) {
+      // Al salir de mono, la próxima vez no hay que deslizar una voz ya muerta
+      this.monoVoice = null;
+      this.monoNoteFrequency = null;
+      this.heldNotes = [];
+    }
+    while (this.voices.size > this.currentPolyphony) {
+      this.stopOldestVoice();
     }
   }
 
@@ -142,18 +221,88 @@ export class AudioEngine {
   // Método para cambiar el detune
   setPitchBend(cents: number) {
     this.currentDetune = cents;
-    // Actualizamos todos los osciladores activos inmediatamente
-    this.activeOscillators.forEach((osc) => {
-      osc.setDetune(cents);
+    this.retune();
+  }
+
+  // Actualizamos todas las voces activas inmediatamente
+  private retune() {
+    this.voices.forEach((voice) => {
+      voice.setDetune(this.currentDetune + this.moodDetune);
     });
   }
 
+  // El humor del mimic tiñe el sonido sin tocar los controles del panel
+  setMood({ droop, wobble, ...tint }: Tint & { droop: number; wobble: number }) {
+    this.temperament.set(tint);
+    this.moodDetune = droop;
+    this.moodVibrato = wobble;
+    this.retune();
+    this.setModulation(this.currentModulation);
+  }
+
   setModulation(value: number) {
+    this.currentModulation = value;
+    this.vowel.setShape(value / 100);
     if (!this.globalLFO) return;
 
-    // Rueda va de 0 a 100. Mapeamos a 0-50 cents de vibrato.
-    const depth = (value / 100) * 50; 
-    this.globalLFO.setDepth(depth);
+    // Rueda va de 0 a 100. Mapeamos a 0-50 cents de vibrato, menos cuanto más habla.
+    const depth = (value / 100) * 50 * (1 - this.talk);
+    this.globalLFO.setDepth(depth + this.moodVibrato);
+  }
+
+  /** Cuánto de lo que suena pasa por su boca, 0 a 1. */
+  setTalk(amount: number) {
+    this.talk = amount;
+    this.vowel.setTalk(amount);
+    this.setModulation(this.currentModulation);
+  }
+
+  // Velocidad del vibrato en Hz
+  setModulationRate(hz: number) {
+    this.currentModulationRate = hz;
+    this.globalLFO?.setRate(hz);
+  }
+
+  setEcho(amount: number) {
+    this.effects.setEcho(amount);
+  }
+
+  setCave(amount: number) {
+    this.effects.setCave(amount);
+  }
+
+  setWidth(amount: number) {
+    this.effects.setWidth(amount);
+  }
+
+  /** Deja las voces desnudas, como las del sinte clásico, que no tiene estos controles. */
+  plain() {
+    this.setThroat(OPEN_THROAT);
+    this.setFlesh(NO_FLESH);
+    this.setTalk(0);
+    this.setWidth(0);
+    this.looper.spit();
+  }
+
+  // ── El estómago ──
+
+  /** Empieza a tragarse lo que suene. */
+  async swallow() {
+    await this.initialize();
+    await this.looper.swallow();
+  }
+
+  /** Mastica lo tragado en bucle. Devuelve cuántos segundos dura la frase; 0 si no había nada. */
+  chew() {
+    return this.looper.chew();
+  }
+
+  burp() {
+    this.looper.burp();
+  }
+
+  spit() {
+    this.looper.spit();
   }
 
   // Método para actualizar una banda del EQ
@@ -165,62 +314,93 @@ export class AudioEngine {
     this.eq.updateBand(bandId, params);
   }
 
-  // Método para tocar una nota
-  playTone(frequency: number) {
+  // Método para tocar una nota. velocity: con cuánta fuerza, de 0 a 1
+  playTone(frequency: number, velocity: number = EVEN) {
+    // Quien empieza por el teclado de la PC nunca hizo clic: despertamos el audio aquí
+    if (this.ctx.state === 'suspended') void this.initialize();
+    if (this.polyphony === 1) {
+      this.heldNotes = [...this.heldNotes.filter((f) => f !== frequency), frequency];
+    }
+    this.startVoice(frequency, velocity);
+  }
+
+  private startVoice(frequency: number, velocity: number) {
     // Mono legato glissando mode: glide instead of retrigger
-    if (this.polyphony === 1 && this.currentGlissando > 0 && this.monoOscillator !== null) {
+    if (this.polyphony === 1 && this.currentGlissando > 0 && this.monoVoice !== null) {
       const glideTime = this.currentGlissando * 2;
-      this.monoOscillator.glideFrequency(frequency, glideTime);
+      this.monoVoice.glideFrequency(frequency, glideTime);
       if (this.monoNoteFrequency !== null) {
-        this.activeOscillators.delete(this.monoNoteFrequency);
+        this.voices.delete(this.monoNoteFrequency);
       }
-      this.activeOscillators.set(frequency, this.monoOscillator);
+      this.voices.set(frequency, this.monoVoice);
       this.monoNoteFrequency = frequency;
       return;
     }
     // Si ya está sonando, la paramos
-    if (this.activeOscillators.has(frequency)) {
-      this.activeOscillators.get(frequency)?.stop();
+    if (this.voices.has(frequency)) {
+      this.release(frequency);
     }
     // Si se supera la polifonia, eliminamos la más vieja
-    if (this.activeOscillators.size >= this.polyphony) {
-      this.stopOldestOscillator();
+    if (this.voices.size >= this.polyphony) {
+      this.stopOldestVoice();
     }
-    // Creamos un nuevo oscilador
-    const newOsc = new Oscillator(
+    // Creamos una nueva voz
+    const voice = new Voice(
       this.ctx,
-      this.currentWaveform,
-      frequency,
-      this.currentDetune,
-      this.currentEnvelope,
-      this.eq.preEQGain, // Osc -> Envelope -> EQ
+      {
+        frequency,
+        waveform: this.currentWaveform,
+        detune: this.currentDetune + this.moodDetune,
+        envelope: this.currentEnvelope,
+        throat: this.throat,
+        flesh: this.flesh,
+        velocity,
+      },
+      this.eq.preEQGain, // Voz -> EQ
       this.globalLFO || undefined
     );
-    this.activeOscillators.set(frequency, newOsc);
+    this.voices.set(frequency, voice);
 
     if (this.polyphony === 1) {
-      this.monoOscillator = newOsc;
+      this.monoVoice = voice;
       this.monoNoteFrequency = frequency;
     }
   }
 
   // Método para detener una nota
   stopTone(frequency: number) {
-    const osc = this.activeOscillators.get(frequency);
-    if (osc) {
-      osc.stop();
-      this.activeOscillators.delete(frequency);
-      if (this.polyphony === 1) {
-        this.monoOscillator = null;
-        this.monoNoteFrequency = null;
-      }
+    const wasSounding = this.voices.has(frequency);
+    this.heldNotes = this.heldNotes.filter((f) => f !== frequency);
+    // En mono, al soltar vuelve a sonar la tecla que siga apretada
+    const previous = this.heldNotes.at(-1);
+    if (wasSounding && this.polyphony === 1 && previous !== undefined) {
+      this.startVoice(previous, EVEN);
+      return;
+    }
+    this.release(frequency);
+  }
+
+  // Silencia todo: cambio de ventana, fin de una canción...
+  stopAll() {
+    this.heldNotes = [];
+    for (const frequency of [...this.voices.keys()]) this.release(frequency);
+  }
+
+  private release(frequency: number) {
+    const voice = this.voices.get(frequency);
+    if (!voice) return;
+    voice.stop();
+    this.voices.delete(frequency);
+    if (voice === this.monoVoice) {
+      this.monoVoice = null;
+      this.monoNoteFrequency = null;
     }
   }
 
-  private stopOldestOscillator() {
-    const firstKey = this.activeOscillators.keys().next().value;
+  private stopOldestVoice() {
+    const firstKey = this.voices.keys().next().value;
     if (firstKey !== undefined) {
-      this.stopTone(firstKey);
+      this.release(firstKey);
     }
   }
 }

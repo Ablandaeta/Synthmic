@@ -1,0 +1,131 @@
+/* El mimic en su rincón: muro, mesa y luz de velas, como en el 3D. Las medidas salen de plan.ts. */
+.flat {
+  --bone: #efe3c8;
+  --burn: #1c0e07;
+  --iris: #c6d540;
+  --ratio: 1.5371; /* W / H */
+  --w: max(min(100vw - 1.5rem, (100svh - 4.75rem) * var(--ratio)), 860px);
+  /* Lo que sobra de alto se reparte: el cofre no se pega al borde de abajo. */
+  --gap: max(0px, (100svh - 4.75rem - var(--w) / var(--ratio)) * 0.42);
+  position: relative;
+  isolation: isolate;
+  min-height: 100svh;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  overflow: hidden;
+  background: #1f1713;
+  color: var(--bone);
+  font-family: 'Grenze', Georgia, serif;
+  font-size: 1.15rem;
+}
+.flat::before, .flat::after { content: ''; position: absolute; inset: 0; z-index: -1; }
+.flat::before {
+  background:
+    linear-gradient(rgb(16 9 6 / 0.62), transparent 7rem),
+    radial-gradient(55% 80% at 4% 62%, rgb(255 172 84 / 0.3), transparent 70%),
+    radial-gradient(80% 95% at 50% 55%, transparent 35%, rgb(18 10 7 / 0.7) 100%),
+    var(--wall, none) 0 0 / 520px;
+}
+/* La mesa, con la sombra del cofre encima. */
+.flat::after {
+  top: auto;
+  height: calc(var(--w) * 0.094 + var(--gap));
+  background:
+    linear-gradient(rgb(10 5 3 / 0.92), rgb(10 5 3 / 0.35) calc(var(--w) * 0.03), rgb(10 5 3 / 0) calc(var(--w) * 0.055)),
+    radial-gradient(70% 160% at 40% 0, transparent 40%, rgb(12 7 5 / 0.8) 100%),
+    var(--table, linear-gradient(#4a2c1b, #4a2c1b)) 50% 0 / 760px;
+}
+
+.flat header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1.5rem; padding: 0.7rem 1.25rem 0; text-shadow: 0 2px 6px rgb(0 0 0 / 0.7); }
+.flat h1 { margin: 0; font: 600 2.1rem/1.2 'Grenze Gotisch Variable', 'Grenze', serif; }
+.flat p { margin: 0; }
+.flat nav { display: flex; gap: 1.25rem; margin-left: auto; }
+.flat a { color: var(--bone); padding: 0.6rem 0; text-underline-offset: 0.25em; }
+.flat a:hover { color: var(--iris); }
+.flat a:focus-visible { outline: 3px solid var(--iris); outline-offset: 3px; }
+
+.flat__scroll { display: flex; align-items: flex-end; overflow-x: auto; overflow-y: hidden; padding-bottom: var(--gap); }
+.flat__stage { --gape: 0; --wake: 0; position: relative; flex: none; width: var(--w); aspect-ratio: var(--ratio); margin: 0 auto; user-select: none; -webkit-user-select: none; }
+.flat__layer, .flat__face { position: absolute; inset: 0; width: 100%; height: 100%; }
+.flat__clay { opacity: 0; transition: opacity 0.35s; }
+.flat__clay[data-done] { opacity: 1; }
+.flat__jaw, .flat__face, .flat__ivory { pointer-events: none; }
+.flat__ivory { position: absolute; mix-blend-mode: multiply; }
+.flat__jaw { position: absolute; will-change: transform; }
+/* La boca se abre lo que diga Face. Dormido, recoge los dientes. */
+.flat__jaw--upper { transform-origin: 0 22%; transform: translateY(calc(var(--gape) * -8%)) scaleY(calc(0.78 + 0.22 * var(--wake))); }
+.flat__jaw--lower { transform-origin: 0 100%; transform: translateY(calc(var(--gape) * 5%)) scaleY(calc(0.97 + 0.03 * var(--wake))); }
+
+.flat__synth text { font-family: 'Grenze', serif; font-weight: 700; text-anchor: middle; fill: var(--burn); pointer-events: none; }
+/* Quemado en la madera: el canto de abajo del surco coge luz. */
+.flat__synth .lettering { filter: drop-shadow(0 1px 0 rgb(255 226 174 / 0.42)); }
+.flat__synth .label { font-size: 15px; letter-spacing: 0.3px; }
+.flat__synth .label--tight { font-size: 13.5px; letter-spacing: 0; }
+.flat__synth .label--left { text-anchor: start; }
+.flat__synth .label--gold { fill: #f0c67c; }
+.flat__synth .heading { font: 600 27px 'Grenze Gotisch Variable', serif; }
+.flat__synth .digit { font-size: 13px; }
+.flat__synth .burnt { fill: var(--burn); }
+.flat__synth .bracket, .flat__synth .tick { fill: none; stroke: var(--burn); stroke-width: 2.2; stroke-linecap: round; }
+.flat__synth .tick { stroke-width: 1.8; opacity: 0.85; }
+
+.flat__synth .cast { fill: #0b0503; opacity: 0.5; }
+.flat__synth .mark { fill: none; stroke: #f4e7c9; stroke-width: 3; stroke-linecap: round; }
+.flat__synth .mark--thin { stroke-width: 2; }
+.flat__synth .glint { fill: none; stroke: #fff3dc; stroke-width: 2.4; stroke-linecap: round; opacity: 0.5; }
+.flat__synth .ridge { fill: none; stroke: #4c341d; stroke-width: 3.4; }
+.flat__synth .ridge--lit { stroke: #fff4d8; stroke-width: 1.8; }
+
+.flat__synth .white { fill: url(#f-white); }
+.flat__synth .black { fill: url(#f-black); }
+.flat__synth .black__top { fill: url(#f-black-top); pointer-events: none; }
+.flat__synth .key__lit { stroke: #fffaeb; stroke-width: 1.4; opacity: 0.75; pointer-events: none; }
+.flat__synth .key__shade { stroke: #7a5a35; stroke-width: 1.8; opacity: 0.5; pointer-events: none; }
+.flat__synth .key[data-down] { transform: translateY(5px); }
+.flat__synth .key[data-down] .white { fill: url(#f-white-down); }
+.flat__synth .key--black .cast { pointer-events: none; }
+.flat__synth .key--black[data-down] .cast { opacity: 0.2; }
+.flat__synth .key--black[data-down] .black__top { opacity: 0.45; }
+
+/* El estómago: los colmillos se encogen para tragar y rechinan al masticar. */
+.flat__synth .throat { fill: #2a0a0a; stroke: #6e2a28; stroke-width: 3; }
+.flat__synth .maw__fang { transition: transform 0.25s cubic-bezier(0.3, 1.6, 0.5, 1); }
+.flat__synth .maw[data-state='swallowing'] .maw__fang { transform: scaleY(0.4); }
+.flat__synth .maw[data-state='chewing'] .maw__fang { animation: munch 0.48s ease-in-out infinite alternate; }
+@keyframes munch { from { transform: scaleY(0.45); } to { transform: scaleY(1.02); } }
+
+.flat__synth .grab { fill: transparent; }
+.flat__synth .control, .flat__synth .keys { touch-action: none; }
+.flat__synth .control { cursor: ns-resize; outline: none; }
+.flat__synth .control[role='switch'], .flat__synth .control[role='button'], .flat__synth .white, .flat__synth .black { cursor: pointer; }
+.flat__synth .control:hover .grab { fill: rgb(255 236 200 / 0.14); }
+.flat__synth .control:focus-visible .grab { stroke: var(--iris); stroke-width: 3; }
+
+/* El color del humor tiñe el iris sin tapar sus vetas. */
+.flat__face .eye__ball { isolation: isolate; }
+.flat__face .eye__tint { mix-blend-mode: multiply; transition: fill 0.5s; }
+.flat__face .eye__slit { fill: #0d0705; }
+.flat__face .eye__glint { fill: #fffdf4; }
+.flat__face .eye__rim { fill: none; stroke: #45110f; stroke-width: 2.6; }
+.flat__face .eye__crease { fill: none; stroke: #6d2624; stroke-width: 2; stroke-linecap: round; opacity: 0.6; }
+.flat__face[data-tongue='in'] .tongue { visibility: hidden; }
+.flat__face .tongue__shadow { fill: #0b0403; opacity: 0.5; filter: blur(5px); }
+.flat__face .tongue__skin { fill: #4d2560; }
+.flat__face .tongue__mid { fill: #7a4492; }
+.flat__face .tongue__top { fill: #9a63b4; }
+.flat__face :is(.tongue__mid, .tongue__top) { filter: blur(3px); }
+.flat__face .tongue__groove { fill: none; stroke: #54296a; stroke-width: 4; stroke-linecap: round; filter: blur(1px); }
+.flat__face .tongue__light { fill: none; stroke: #ecd0f6; stroke-width: 6; stroke-linecap: round; stroke-dasharray: 30 36 70 900; opacity: 0.6; filter: blur(2.6px); }
+
+/* Teléfono tumbado: a lo ancho cabe entero, y se baja a las teclas. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .flat { --w: calc(100vw - 1.5rem); }
+}
+@media (max-width: 700px) {
+  .flat header p { order: 1; width: 100%; font-size: 1.05rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flat__clay, .flat__synth .maw__fang, .flat__face .eye__tint { transition: none; }
+  .flat__synth .maw[data-state='chewing'] .maw__fang { animation: none; }
+}

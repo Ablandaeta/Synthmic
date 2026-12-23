@@ -44,7 +44,14 @@ export const getOctaveNotes = (octave: number): NoteData[] => {
   return octaveNotes;
 };
 
-// Map computer keys to note indices (0-12)
+// Teclado del mimic 3D: 44 teclas, de F2 a C6
+export const FIRST_MIDI = 41;
+export const LAST_MIDI = 84;
+
+export const isBlackKey = (midi: number) => NOTES[midi % 12].isBlack;
+export const noteName = (midi: number) => `${NOTES[midi % 12].note}${Math.floor(midi / 12) - 1}`;
+
+// Map computer keys to note indices (0-16)
 export const COMPUTER_KEY_MAP: Record<string, number> = {
   'a': 0,  // C
   'w': 1,  // C#
@@ -59,4 +66,10 @@ export const COMPUTER_KEY_MAP: Record<string, number> = {
   'u': 10, // A#
   'j': 11, // B
   'k': 12, // C (next octave)
+  'o': 13, // C#
+  'l': 14, // D
+  'p': 15, // D#
+  ';': 16, // E
+  ':': 16, // la misma, con Shift
+  'ñ': 16, // E (teclado en español)
 };

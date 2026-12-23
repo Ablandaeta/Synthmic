@@ -67,6 +67,7 @@ describe("Oscillator", () => {
     };
     mockLFO = {
       connect: vi.fn(),
+      disconnect: vi.fn(),
     };
   });
 
@@ -162,7 +163,18 @@ describe("Oscillator", () => {
     expect(mockOscNode.stop).toHaveBeenCalledTimes(1);
     expect(mockOscNode.disconnect).toHaveBeenCalledTimes(1);
     expect(mockGainNode.disconnect).toHaveBeenCalledTimes(1);
+    expect(mockLFO.disconnect).toHaveBeenCalledWith(mockOscNode.detune);
     // devolvemos el tiempo a la normalidad al final de la prueba
+    vi.useRealTimers();
+  });
+
+  it("stop() dos veces no debería reiniciar el release ni limpiar dos veces", () => {
+    vi.useFakeTimers();
+    testOsc = createOscillator();
+    testOsc.stop();
+    testOsc.stop();
+    vi.advanceTimersByTime(5000);
+    expect(mockOscNode.stop).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
   });
 
