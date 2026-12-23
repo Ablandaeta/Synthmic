@@ -135,11 +135,11 @@ export const createProps = (m: Materials) => {
 
   const d20 = createDie(new THREE.IcosahedronGeometry(0.42), 3, 52, resin);
   const others: [Die, number, number, number, number][] = [
-    [createDie(new THREE.BoxGeometry(0.5, 0.5, 0.5), 8, 74, resin), -8.05, 4.55, 5, 0.5],
-    [createDie(new THREE.DodecahedronGeometry(0.36), 14, 62, resin), -7.35, 5.55, 9, 1.3],
-    [createDie(new THREE.OctahedronGeometry(0.4), 21, 54, resin), -6.75, 4.55, 7, 2.2],
+    [createDie(new THREE.BoxGeometry(0.5, 0.5, 0.5), 8, 74, resin), -8.95, 5.0, 5, 0.5],
+    [createDie(new THREE.DodecahedronGeometry(0.36), 14, 62, resin), -8.25, 6.0, 9, 1.3],
+    [createDie(new THREE.OctahedronGeometry(0.4), 21, 54, resin), -7.65, 5.0, 7, 2.2],
   ];
-  d20.object.position.set(-5.95, d20.rest, 5.35);
+  d20.object.position.set(-6.75, d20.rest, 5.85);
   d20.object.quaternion.copy(faceUp(d20, 20, 0.5));
   d20.object.userData.die = d20;
   // Radio de una cara de icosaedro: arista / √3, con arista = 1.0515 · radio.
