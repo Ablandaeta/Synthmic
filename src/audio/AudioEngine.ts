@@ -1,6 +1,7 @@
 import { Oscillator, type Envelope } from './Oscillator';
 import { LFO } from './LFO';
 import { Effects } from './Effects';
+import { Temperament, type Tint } from './Temperament';
 import { EQ, type EQBandId, type EQBandParams } from './EQ';
 // Extendemos el global Window para incluir webkitAudioContext de Safari
 declare global {
@@ -45,6 +46,10 @@ export class AudioEngine {
   // Instancia del ecualizador
   private eq: EQ;
   private effects: Effects;
+  private temperament: Temperament;
+  // Lo que el humor suma a la afinación y al vibrato, en cents
+  private moodDetune: number = 0;
+  private moodVibrato: number = 0;
   private analyser: AnalyserNode;
   private meter: Float32Array<ArrayBuffer>;
   
@@ -88,9 +93,11 @@ export class AudioEngine {
     this.analyser.fftSize = 1024;
     this.meter = new Float32Array(this.analyser.fftSize);
 
-    // EQ -> Efectos -> Volumen -> Limitador -> Analizador -> Altavoces
+    // EQ -> Humor -> Efectos -> Volumen -> Limitador -> Analizador -> Altavoces
     this.effects = new Effects(this.ctx);
-    this.eq.connectOutput(this.effects.input);
+    this.temperament = new Temperament(this.ctx);
+    this.eq.connectOutput(this.temperament.input);
+    this.temperament.connectOutput(this.effects.input);
     this.effects.connectOutput(this.masterGain);
     this.masterGain.connect(limiter);
     limiter.connect(this.analyser);
@@ -184,10 +191,23 @@ export class AudioEngine {
   // Método para cambiar el detune
   setPitchBend(cents: number) {
     this.currentDetune = cents;
-    // Actualizamos todos los osciladores activos inmediatamente
+    this.retune();
+  }
+
+  // Actualizamos todos los osciladores activos inmediatamente
+  private retune() {
     this.activeOscillators.forEach((osc) => {
-      osc.setDetune(cents);
+      osc.setDetune(this.currentDetune + this.moodDetune);
     });
+  }
+
+  // El humor del mimic tiñe el sonido sin tocar los controles del panel
+  setMood({ droop, wobble, ...tint }: Tint & { droop: number; wobble: number }) {
+    this.temperament.set(tint);
+    this.moodDetune = droop;
+    this.moodVibrato = wobble;
+    this.retune();
+    this.setModulation(this.currentModulation);
   }
 
   setModulation(value: number) {
@@ -196,7 +216,7 @@ export class AudioEngine {
 
     // Rueda va de 0 a 100. Mapeamos a 0-50 cents de vibrato.
     const depth = (value / 100) * 50; 
-    this.globalLFO.setDepth(depth);
+    this.globalLFO.setDepth(depth + this.moodVibrato);
   }
 
   // Velocidad del vibrato en Hz
@@ -257,7 +277,7 @@ export class AudioEngine {
       this.ctx,
       this.currentWaveform,
       frequency,
-      this.currentDetune,
+      this.currentDetune + this.moodDetune,
       this.currentEnvelope,
       this.eq.preEQGain, // Osc -> Envelope -> EQ
       this.globalLFO || undefined
