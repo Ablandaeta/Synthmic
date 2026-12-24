@@ -153,8 +153,6 @@ src/
 
 Para añadir un control hacen falta dos entradas: qué hace, en `src/synth/params.ts`, y dónde va, en `src/synth/panelLayout.ts`. Las vistas 2D y 3D leen las dos tablas, así que mover un control se hace en un solo sitio.
 
-Ideas para seguir: [docs/PITCH.md](./docs/PITCH.md) y, sobre el sonido, [docs/SOUND.md](./docs/SOUND.md).
-
 ## 🎵 Características de Audio
 
 ### Osciladores Soportados
